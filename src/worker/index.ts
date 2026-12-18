@@ -40,7 +40,7 @@ app.use(async (c, next) => {
 
 /** Every AI call goes through here first. */
 app.on(["GET", "POST"], ["/look", "/health"], async (c, next) => {
-  if (!(await hasBudget(c.env))) throw new AiError("limit", "MAX_AI_CALLS_PER_DAY reached");
+  if (!(await hasBudget(c.env, c.executionCtx))) throw new AiError("limit", "MAX_AI_CALLS_PER_DAY reached");
   await next();
 });
 

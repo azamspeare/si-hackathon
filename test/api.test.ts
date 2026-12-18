@@ -1,10 +1,15 @@
-import { createExecutionContext, env } from "cloudflare:test";
+import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { OrderReport } from "../src/shared/api.ts";
+import { RESOLUTION } from "../src/worker/ai.ts";
 import app from "../src/worker/index.ts";
 
-const call = (path: string, init?: RequestInit, over: object = {}) =>
-  app.request(`/api${path}`, init, { ...env, ...over }, createExecutionContext());
+async function call(path: string, init?: RequestInit, over: object = {}) {
+  const ctx = createExecutionContext();
+  const response = await app.request(`/api${path}`, init, { ...env, ...over }, ctx);
+  await waitOnExecutionContext(ctx);
+  return response;
+}
 
 /** Fakes Google and remembers what we sent to it. */
 function google(body: unknown, status = 200) {
@@ -35,7 +40,7 @@ describe("POST /api/look", () => {
     expect(headers()).toMatchObject({ "x-goog-api-key": "test-key" });
     expect(sent()).toMatchObject({
       model: "gemini-decision-2",
-      input: [{ type: "image", mime_type: "image/jpeg", data: "AQID", resolution: "medium" }],
+      input: [{ type: "image", mime_type: "image/jpeg", data: "AQID", resolution: RESOLUTION }],
     });
     expect(Object.keys(sent().questions.item_0.criteria)).toEqual(["0", "1", "2", "more", "cant_tell"]);
     expect(sent().questions.item_0.instructions).toContain("burger (round, in white paper)");
@@ -69,6 +74,14 @@ describe("POST /api/look", () => {
     const res = await call("/look", picture(burgers), { MAX_AI_CALLS_PER_DAY: "0" });
     expect([res.status, await res.json()]).toEqual([429, { problem: "limit" }]);
     expect(fake).not.toHaveBeenCalled();
+  });
+
+  test("counts every call", async () => {
+    google({ answers: {} });
+    const calls = async () => (await env.DB.prepare("SELECT SUM(calls) AS n FROM ai_calls").first<{ n: number | null }>())?.n ?? 0;
+    const before = await calls();
+    for (let i = 0; i < 3; i++) await call("/look", picture(burgers));
+    expect(await calls()).toBe(before + 3);
   });
 
   test("slows down one address", async () => {

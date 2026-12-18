@@ -113,7 +113,7 @@ Put the call in `src/worker/ai.ts`. The key is the secret `GEMINI_API_KEY`, sent
 {
   "model": "gemini-decision-2",
   "input": [
-    { "type": "image", "mime_type": "image/jpeg", "data": "BASE64", "resolution": "medium" }
+    { "type": "image", "mime_type": "image/jpeg", "data": "BASE64", "resolution": "low" }
   ],
   "questions": {
     "item_1": {
@@ -151,7 +151,7 @@ The answer:
 - `more` means more than ordered, and counts as enough.
 - One question about the package: open, closed, not in the picture, or can't tell.
 - Check every answer before using it. A missing answer for an item means `cant_tell`.
-- If Google says we send too much (error 429), send 1 picture per second. If it continues, show "Not watching" with the reason. **Use a paid key for the demo.** A free key allows 200 requests and 50,000 tokens a minute. One picture with its questions is probably about 1,000 tokens, so 2 pictures per second would be more than twice too much. With a paid key this costs about 1 cent for a one-minute order ($0.10 per million tokens).
+- If Google says we send too much (error 429), wait twice as long after each refusal, up to 4 seconds. If it continues, show "Not watching" with the reason. **Use a paid key for the demo.** A free key allows 200 requests and 50,000 tokens a minute. One picture with 4 items is about 736 tokens (measured), so a free key allows about 67 pictures a minute, for all phones together. With a paid key this costs about 1 cent for a one-minute order ($0.10 per million tokens).
 - Never send the key to the browser, and never print it in logs.
 
 The format comes from https://aistudio.google.com/docs/decisions-api. This API is new, so read that page before writing the call. Don't guess, and don't use memory for it.
@@ -160,7 +160,7 @@ The format comes from https://aistudio.google.com/docs/decisions-api. This API i
 
 1. A'zam puts about 20 photos of a real table into `test-photos/`, and the right answers for each photo into `test-photos/photos.json` (see `photos.example.json`). Include missing items, a hand in the way, the package open and closed, and a blurred photo. Use the same package as in the demo. No people in the photos.
 2. `npm run test:ai` makes them as small as in the app, sends them to the model and prints right and wrong answers with probabilities, and the time of each request. It counts false "seen" answers separately, because they can lead to a wrong green.
-3. Set 0.8 and 0.5 from these results. Compare `medium` with `high` resolution, and items with and without **What it looks like**.
+3. Set 0.8 and 0.5 from these results. Compare the resolutions, and items with and without **What it looks like**.
 
 If fewer than 16 of 20 photos are right, improve the descriptions, the light or the camera angle before writing more code.
 
@@ -235,7 +235,7 @@ The jury only counts traction that can be checked, so record it from the first d
 - D1 table `orders`, one row for each result: `id`, `created_at`, `visitor` (a random ID from the browser), `team` (0 or 1), `items`, `result`, `was_right`, `pictures`, `average_answer_ms`.
 - Opening the site once with `?team=1` marks that browser as ours. Don't count it in the numbers.
 - `/stats` shows totals only: orders checked, orders with something missing, and how often it was right.
-- The server counts the AI calls itself and saves the total once every 20 calls, not with one database write per picture. At `MAX_AI_CALLS_PER_DAY`, it stops and says so. This protects the AI balance on a public link.
+- The server counts every AI call itself, and saves the count while the AI is working, so it costs no time. At `MAX_AI_CALLS_PER_DAY`, it stops and says so. This protects the AI balance on a public link.
 
 ## Hackathon rules
 

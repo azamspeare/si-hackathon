@@ -5,7 +5,8 @@ import { look, WatchError } from "./api.ts";
 /** Sends about 2 pictures per second, one request at a time, always with the newest sharp picture. */
 
 const EVERY_MS = 500;
-const SLOW_EVERY_MS = 1000;
+/** After "too many requests" wait twice as long each time, up to this. */
+const SLOWEST_MS = 4000;
 const SAMPLE_MS = 100;
 const LONGEST_SIDE = 768;
 const JPEG_QUALITY = 0.7;
@@ -51,12 +52,13 @@ export function watch(video: HTMLVideoElement, track: MediaStreamTrack, items: I
       if (finished) return;
       if (performance.now() - lastAnswer > RULES.maxGapMs) on.blind();
       lastAnswer = performance.now();
+      every = Math.max(every / 2, EVERY_MS);
       on.problem(null);
       on.look(answer, Math.round(lastAnswer - began));
     } catch (error) {
       if (finished) return;
       const problem = error instanceof WatchError ? error.problem : "ai";
-      if (problem === "busy") every = SLOW_EVERY_MS;
+      if (problem === "busy") every = Math.min(every * 2, SLOWEST_MS);
       const gap = performance.now() - lastAnswer;
       if (gap > SHOW_PROBLEM_MS) on.problem(problem);
       if (gap > RULES.maxGapMs) on.blind();

@@ -9,6 +9,8 @@ const MODEL = "gemini-decision-2";
 const TIMEOUT_MS = 4000;
 
 export type Resolution = "low" | "medium" | "high";
+/** "low" costs half as many tokens as "medium" and saw food equally well in our test. */
+export const RESOLUTION: Resolution = "low";
 
 export class AiError extends Error {
   readonly problem: Problem;
@@ -18,34 +20,24 @@ export class AiError extends Error {
   }
 }
 
-/** The model never sees our keys like item_0, so each question must be complete by itself. */
+/** The model never sees our keys like item_0, so each question must be complete by itself. Every word costs tokens. */
 function itemQuestion({ name, looks, qty }: Item) {
-  const counts = Array.from({ length: qty }, (_, i) => [String(i + 1), `Exactly ${i + 1} can be seen`]);
+  const counts = Array.from({ length: qty }, (_, i) => [String(i + 1), String(i + 1)]);
   return {
     type: "choice",
-    instructions:
-      "Someone is packing a food order into a package. How many of this item can be seen in the picture: " +
-      `on the table, in a hand, or inside the open package? The item: ${name}${looks && ` (${looks})`}. ` +
-      "Count only what is really visible.",
-    criteria: {
-      "0": "None can be seen, and the view is clear",
-      ...Object.fromEntries(counts),
-      more: `More than ${qty} can be seen`,
-      cant_tell: "Something could be hiding it, or the picture is blurred",
-    },
+    instructions: `How many can be seen on the table, in a hand or in an open bag: ${name}${looks && ` (${looks})`}?`,
+    criteria: { "0": "None", ...Object.fromEntries(counts), more: `More than ${qty}`, cant_tell: "Hidden or blurred" },
   };
 }
 
 const packageQuestion = {
   type: "choice",
-  instructions:
-    "Someone is packing a food order into one takeaway package, a bag or a large box. Is that package open or closed " +
-    "in the picture? Ignore small boxes, cups and wraps that hold a single dish.",
+  instructions: "Is the big takeaway bag or box for the whole order open or closed? Ignore wraps and cups for one dish.",
   criteria: {
-    open: "The package is open: food can still be put in",
-    closed: "The package is closed: its top is folded, tied, stapled or taped, or its lid is shut",
-    none: "The package isn't in the picture",
-    cant_tell: "Something hides the opening of the package, or the picture is blurred",
+    open: "Its top is wide open",
+    closed: "Its top is folded, stapled or tied, or its lid is on",
+    none: "Not in the picture",
+    cant_tell: "Its top is hidden or blurred",
   },
 };
 
@@ -83,7 +75,7 @@ function problemOf(status: number, message: string): Problem {
 }
 
 /** Asks about one JPEG picture. An answer that is missing or broken counts as "can't tell". */
-export async function lookAt(key: string | undefined, picture: ArrayBuffer, items: Item[], resolution: Resolution = "medium"): Promise<Look> {
+export async function lookAt(key: string | undefined, picture: ArrayBuffer, items: Item[], resolution = RESOLUTION): Promise<Look> {
   const answers = await ask(
     key,
     [{ type: "image", mime_type: "image/jpeg", data: Buffer.from(picture).toString("base64"), resolution }],

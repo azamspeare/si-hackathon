@@ -2,7 +2,7 @@
  * The photo test: how well does the AI see real food?
  *
  *   npm run test:ai               the settings of the app
- *   npm run test:ai -- --compare  also high resolution, and items without "What it looks like"
+ *   npm run test:ai -- --compare  also other resolutions, and items without "What it looks like"
  *
  * Put photos and photos.json into test-photos/ (see photos.example.json). "counts" is how many of each item
  * a person can see in the photo, in the order of "items". Needs a Mac, because sips makes the photos smaller.
@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { type Item, RULES } from "../src/shared/decide.ts";
-import { lookAt, type Resolution } from "../src/worker/ai.ts";
+import { lookAt, RESOLUTION, type Resolution } from "../src/worker/ai.ts";
 
 const FOLDER = "test-photos";
 const Test = z.object({
@@ -30,10 +30,10 @@ if (wrong) stop(`${wrong.file} has ${wrong.counts.length} counts, but there are 
 
 const pictures = makeSmall(photos.map((photo) => photo.file));
 const compare = process.argv.includes("--compare");
-await run("medium, as in the app", items, "medium");
+await run(`${RESOLUTION} resolution, as in the app`, items, RESOLUTION);
 if (compare) {
-  await run("high resolution", items, "high");
-  await run('medium, without "What it looks like"', items.map((item) => ({ ...item, looks: "" })), "medium");
+  for (const other of (["low", "medium", "high"] as const).filter((r) => r !== RESOLUTION)) await run(`${other} resolution`, items, other);
+  await run('without "What it looks like"', items.map((item) => ({ ...item, looks: "" })), RESOLUTION);
 }
 
 async function run(title: string, order: Item[], resolution: Resolution) {
