@@ -2,6 +2,8 @@
 
 Checks a food order while it is being packed. Open the camera on a phone, pack the order in front of it and close the package. The app says what is missing, or that everything is good. The full description is in [PRODUCT.md](PRODUCT.md).
 
+Live: https://joyida.docflare.workers.dev
+
 ## Start
 
 ```bash
