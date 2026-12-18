@@ -191,9 +191,9 @@ npm i -D vite @vitejs/plugin-react @cloudflare/vite-plugin@1 wrangler typescript
   "d1_databases": [
     { "binding": "DB", "database_name": "joyida-db", "database_id": "PASTE_ID_HERE", "migrations_dir": "migrations" }
   ],
-  // Protects the AI balance from one visitor. One phone sends 120 pictures a minute.
+  // Requests per minute from one address. One phone sends 120 pictures a minute.
   "ratelimits": [
-    { "name": "LOOK_LIMIT", "namespace_id": "2001", "simple": { "limit": 600, "period": 60 } }
+    { "name": "LIMIT", "namespace_id": "2001", "simple": { "limit": 600, "period": 60 } }
   ],
   "vars": { "MAX_AI_CALLS_PER_DAY": "20000" }
 }

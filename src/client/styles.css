@@ -1,0 +1,514 @@
+:root {
+  --red: #c22438;
+  --green: #14714a;
+  --amber: #8f5400;
+  --grey: #4a5468;
+  --text: #1c2333;
+  --desk: #e4eaf1;
+  --paper: #ffffff;
+  --line: #c5cedb;
+  --soft: #566077;
+
+  font: 500 17px/1.35 "Golos Text Variable", system-ui, sans-serif;
+  color: var(--text);
+  background: var(--desk);
+  -webkit-text-size-adjust: 100%;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+ul {
+  list-style: none;
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 520px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+}
+
+.main {
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 20px;
+  font-size: 21px;
+  font-weight: 650;
+  color: var(--paper);
+  background: var(--text);
+  border-radius: 14px;
+}
+
+/* The same paper receipt is used on the order, the camera and the numbers. */
+.receipt {
+  --tooth: 12px;
+  padding: 18px 16px calc(var(--tooth) + 10px);
+  background: var(--paper);
+  /* Torn edge at the bottom. */
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth) + 0.5px) no-repeat,
+    conic-gradient(from -45deg at bottom, #000 90deg, #0000 0) bottom / calc(var(--tooth) * 2) var(--tooth) repeat-x;
+}
+
+.receipt li + li {
+  border-top: 2px dashed var(--line);
+}
+
+/* Order */
+
+.order header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.order h1 {
+  font-size: 26px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.langs button {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--soft);
+}
+
+.langs button::first-letter {
+  text-transform: uppercase;
+}
+
+.langs button[aria-pressed="true"] {
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 6px;
+}
+
+.order h2 {
+  padding-bottom: 12px;
+  font-size: 17px;
+  font-weight: 600;
+  border-bottom: 2px solid var(--text);
+}
+
+.order li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 0;
+}
+
+.fields {
+  flex: 1;
+  min-width: 0;
+}
+
+.fields input {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  font-size: 16px;
+  color: var(--soft);
+  text-overflow: ellipsis;
+}
+
+.fields .name {
+  min-height: 36px;
+  font-size: 21px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.fields input:focus {
+  outline: 0;
+  box-shadow: 0 2px 0 var(--text);
+}
+
+.fields ::placeholder {
+  color: #6b7488;
+  opacity: 1;
+}
+
+.qty {
+  display: flex;
+  align-items: center;
+}
+
+.qty button {
+  width: 44px;
+  height: 48px;
+  font-size: 26px;
+  line-height: 1;
+}
+
+.qty output {
+  min-width: 22px;
+  font-size: 21px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.add {
+  width: 100%;
+  min-height: 52px;
+  font-weight: 600;
+  text-align: left;
+  border-top: 2px dashed var(--line);
+}
+
+.order footer {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 12px;
+  margin: auto -16px 0;
+  padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+  background: linear-gradient(#0000, var(--desk) 14px);
+}
+
+.order footer p {
+  padding-top: 4px;
+  font-size: 18px;
+}
+
+/* Camera */
+
+.camera {
+  position: fixed;
+  inset: 0;
+  justify-content: space-between;
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+  background: var(--text);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.camera video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.status {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: max(14px, env(safe-area-inset-top)) 16px 14px;
+  font-size: 18px;
+  color: var(--paper);
+  background: rgb(28 35 51 / 0.78);
+}
+
+.status.bad {
+  background: var(--red);
+}
+
+.status b {
+  font-weight: 700;
+}
+
+.status.watching b::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 9px;
+  background: #4fd39a;
+  border-radius: 50%;
+}
+
+.camera .receipt {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: calc(100% - 16px);
+  max-width: 504px;
+  max-height: 58dvh;
+  margin: 0 auto;
+  padding: 6px 12px max(12px, env(safe-area-inset-bottom));
+  background: rgb(255 255 255 / 0.93);
+  border-radius: 14px 14px 0 0;
+  mask: none;
+}
+
+.camera ul {
+  overflow-y: auto;
+}
+
+.camera .main {
+  flex: none;
+}
+
+.camera li button {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  text-align: left;
+}
+
+.camera .name {
+  flex: 1;
+  font-size: 20px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
+}
+
+.camera p {
+  padding: 8px 0 12px;
+  font-size: 15px;
+  color: var(--soft);
+  border-top: 2px dashed var(--line);
+}
+
+.tick {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tick path {
+  stroke: var(--paper);
+  stroke-width: 4;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.tick.on rect {
+  fill: var(--green);
+  stroke: var(--green);
+}
+
+.tick.on path {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.25s ease-out;
+}
+
+/* The camera can't be opened */
+
+.blocked {
+  gap: 20px;
+}
+
+.blocked h1 {
+  margin-top: 8vh;
+  font-size: 32px;
+  line-height: 1.15;
+}
+
+.blocked ul {
+  display: grid;
+  gap: 14px;
+  font-size: 19px;
+}
+
+.blocked .main {
+  margin-top: auto;
+}
+
+/* Result: one colour, readable from 2 metres */
+
+.result {
+  max-width: none;
+  color: var(--paper);
+  background: var(--grey);
+}
+
+.result.good {
+  background: var(--green);
+}
+
+.result.missing {
+  background: var(--red);
+}
+
+.result.check {
+  background: var(--amber);
+}
+
+.answer {
+  flex: 1;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 5vh 0 24px;
+}
+
+.result h1 {
+  /* The longest word, "yetishmayapti:", must fit on one line. */
+  font-size: clamp(34px, 11.5vw, 76px);
+  font-weight: 750;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+.result h2 {
+  margin-top: 28px;
+  font-size: clamp(28px, 8vw, 44px);
+  line-height: 1.1;
+}
+
+.result ul {
+  margin-top: 18px;
+}
+
+.result li + li {
+  border-top: 2px dashed rgb(255 255 255 / 0.5);
+}
+
+.result li button {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 0;
+  font-size: clamp(32px, 9.5vw, 56px);
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.result .tick {
+  width: 40px;
+  height: 40px;
+}
+
+.result small {
+  display: block;
+  margin-top: 4px;
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.result p {
+  margin-top: 16px;
+  font-size: 18px;
+}
+
+.result footer {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+.result .main {
+  color: var(--text);
+  background: var(--paper);
+}
+
+.right {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 56px;
+  font-size: 19px;
+}
+
+.right span {
+  flex: 1;
+}
+
+.right button {
+  min-width: 76px;
+  min-height: 56px;
+  font-weight: 650;
+  border: 2px solid currentColor;
+  border-radius: 14px;
+}
+
+.quiet {
+  min-height: 56px;
+  font-size: 19px;
+  font-weight: 600;
+}
+
+/* Numbers */
+
+.stats h1 {
+  margin: 4vh 0 20px;
+  font-size: 30px;
+  line-height: 1.15;
+}
+
+.stats dd {
+  font-size: 56px;
+  font-weight: 750;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats dt {
+  padding-bottom: 14px;
+  font-size: 18px;
+}
+
+.stats dt + dd {
+  padding-top: 14px;
+  border-top: 2px dashed var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

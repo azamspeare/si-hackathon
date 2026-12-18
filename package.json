@@ -8,7 +8,7 @@
     "build": "vite build",
     "deploy": "vite build && wrangler deploy",
     "test": "vitest run",
-    "test:ai": "node --env-file=.dev.vars scripts/test-ai.ts",
+    "test:ai": "node --env-file-if-exists=.dev.vars scripts/test-ai.ts",
     "types": "wrangler types",
     "check": "wrangler types && tsc --noEmit && tsc --noEmit -p src/client",
     "db:local": "wrangler d1 migrations apply joyida-db --local",

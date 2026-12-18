@@ -4,18 +4,17 @@ import type { Problem } from "../shared/api.ts";
 import type { Item, Look } from "../shared/decide.ts";
 
 /** Gemini Decision 2 answers fixed questions with probabilities: https://aistudio.google.com/docs/decisions-api */
-const URL = "https://generativelanguage.googleapis.com/v1beta/decisions";
+const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/decisions";
 const MODEL = "gemini-decision-2";
 const TIMEOUT_MS = 4000;
 
 export type Resolution = "low" | "medium" | "high";
 
 export class AiError extends Error {
-  constructor(
-    readonly problem: Problem,
-    message: string,
-  ) {
+  readonly problem: Problem;
+  constructor(problem: Problem, message: string) {
     super(message);
+    this.problem = problem;
   }
 }
 
@@ -57,7 +56,7 @@ const Failure = z.object({ error: z.object({ code: z.union([z.string(), z.number
 async function ask(key: string | undefined, input: unknown, questions: object) {
   if (!key) throw new AiError("key", "GEMINI_API_KEY is not set");
 
-  const response = await fetch(URL, {
+  const response = await fetch(ENDPOINT, {
     method: "POST",
     headers: { "content-type": "application/json", "x-goog-api-key": key },
     body: JSON.stringify({ model: MODEL, input, questions }),

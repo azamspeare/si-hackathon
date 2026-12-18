@@ -73,7 +73,7 @@ describe("POST /api/look", () => {
 
   test("slows down one address", async () => {
     google({});
-    const res = await call("/look", picture(burgers), { LOOK_LIMIT: { limit: async () => ({ success: false }) } });
+    const res = await call("/look", picture(burgers), { LIMIT: { limit: async () => ({ success: false }) } });
     expect(await res.json()).toEqual({ problem: "busy" });
   });
 });

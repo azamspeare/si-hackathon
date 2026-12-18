@@ -32,10 +32,14 @@ app.onError((error, c) => {
   return c.json({ problem }, problem === "busy" || problem === "limit" ? 429 : 502);
 });
 
+app.use(async (c, next) => {
+  const { success } = await c.env.LIMIT.limit({ key: c.req.header("cf-connecting-ip") ?? "local" });
+  if (!success) throw new AiError("busy", "Too many requests from one address");
+  await next();
+});
+
 /** Every AI call goes through here first. */
 app.on(["GET", "POST"], ["/look", "/health"], async (c, next) => {
-  const { success } = await c.env.LOOK_LIMIT.limit({ key: c.req.header("cf-connecting-ip") ?? "local" });
-  if (!success) throw new AiError("busy", "Too many pictures from one address");
   if (!(await hasBudget(c.env))) throw new AiError("limit", "MAX_AI_CALLS_PER_DAY reached");
   await next();
 });

@@ -1,0 +1,12 @@
+{
+  "items": [
+    { "name": "burger", "looks": "round, in white paper", "qty": 1 },
+    { "name": "cola", "looks": "red can", "qty": 2 },
+    { "name": "sauce", "looks": "small plastic cup with white sauce", "qty": 1 }
+  ],
+  "photos": [
+    { "file": "01.jpg", "counts": [1, 2, 1], "package": "open" },
+    { "file": "02.jpg", "counts": [0, 0, 1], "package": "closed" },
+    { "file": "03.jpg", "counts": [1, 1, 0], "package": "none" }
+  ]
+}
