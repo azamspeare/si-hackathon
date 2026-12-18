@@ -1,6 +1,6 @@
 # Joyida (packing check)
 
-Joyida checks a food order while it is being packed. Open the camera on a phone, pack the order in front of it, and close the camera. The screen then says what is missing, or that everything is good and the order can go.
+Joyida checks a food order while it is being packed. Open the camera on a phone, pack the order in front of it, and close the package. The app notices that the package is closed, stops by itself, and says what is missing, or that everything is good and the order can go.
 
 The name comes from "Hammasi joyida", which means everything is in order.
 
@@ -8,7 +8,7 @@ The name comes from "Hammasi joyida", which means everything is in order.
 - **Who pays:** the restaurant. A forgotten item means a refund, a second delivery or an angry customer.
 - **Hackathon task:** Delever, "AI vision in restaurants".
 - **What makes it different:** it needs only a phone. No special camera and no installation.
-- **Build folder:** `packing-check/` in this repository. Don't touch the other folders.
+- **Build folder:** this repository. Don't touch the other folders in `si-hackathon/`.
 
 ## How it works
 
@@ -25,23 +25,26 @@ It's a website, opened on a phone. Three screens, nothing else.
 
 - The live picture from the back camera fills the screen.
 - The order list lies on top of the picture, at the bottom. Each item gets a tick by itself when the app has seen it, with a count like "1 of 2".
+- A hint says what to do now: show the open package, then pack and close it.
 - A small sign shows that it's working: "Watching". If the internet or the AI stops, it says "Not watching" and why.
-- Tapping an item ticks it by hand, for things a camera can't see.
-- One big button: **Close camera**. This means: I'm finished, tell me the result.
+- Tapping an item ticks it by hand, for things a camera can't see. Tapping again removes the tick.
+- **When the package is closed, the check ends by itself** and the result appears. Nobody has to touch the phone.
+- One big button: **Close camera**. It's the backup, for when the app doesn't notice that the package is closed.
+- One package per order for now.
 
 ### 3. Result
 
-It appears right after the camera closes and fills the whole screen. If the last answer is still on its way, wait for it for up to 1.5 seconds and show "Checking".
+It appears right after the package or the camera is closed and fills the whole screen. After a tap on **Close camera**, if the last answer is still on its way, wait for it for up to 1.5 seconds and show "Checking".
 
 | Result | Screen | Text | What you can do |
 |---|---|---|---|
 | Everything was seen | Green, happy sound | **Everything is good. You can deliver.** | New order |
-| Something is missing | Red, loud sound | **You missed this:** and a list of the items | Open camera again |
+| Something is missing | Red, loud sound | **You missed this:** and a list of the items. An item that was seen but left outside the package says "still on the table" | Open camera again, or tap an item after adding it |
 | The app isn't sure | Amber, short sound | **Check by hand:** and a list of the items | Tap each item to confirm, or open camera again |
 | The app didn't see enough | Grey | **I couldn't see the order. Open the camera again.** | Open camera again |
 
 - If some items are missing and others are unsure, show red, with the missing items first and the unsure ones below.
-- **Open camera again** continues the same order. What was already seen stays ticked. So when someone adds the sauce and shows it to the camera, the next result is green.
+- **Open camera again** continues the same order. What was already packed stays ticked. An item left on the table loses its tick, so the list shows what is still to do. So when someone adds the sauce and shows it to the camera, the next result is green.
 - The result must be readable from 2 metres away.
 - Below the result, ask **Was this right?** with Yes and No.
 
@@ -65,35 +68,42 @@ It should feel like video, but the phone sends single pictures. The AI service a
 - The phone is held in a hand, so some pictures are blurred. From the last half second, choose the sharpest frame and send that one.
 - Make the picture 768 px on the longest side, as JPEG, before sending.
 - Use `facingMode: "environment"` and `playsinline` for the video, or the iPhone opens its own player. Keep the screen on with Wake Lock.
-- The tap on **Close camera** allows the sound on iPhone. Vibrate only on Android, because websites can't vibrate an iPhone.
+- The tap on **Open camera** allows the sound on iPhone, because the check usually ends without a tap. Vibrate only on Android, because websites can't vibrate an iPhone.
 - Stop the camera completely when it closes, so the camera light goes off.
 
 ## How the result is decided
 
 **The AI only says what it sees in one picture. Our code decides the result.** Put this in one small function with tests.
 
-1. For each item, the AI gives a probability for each count: 0, 1, 2, more, or can't tell.
-2. A count is accepted when its probability is at least 0.8 in 2 of any 3 pictures in a row.
-3. For each item, remember the highest accepted count. Things disappear into the bag, so a later picture without the item changes nothing. Never add counts from different pictures together, because the same burger would be counted twice.
-4. When the camera closes:
-   - Remembered count is enough, or ticked by hand: **packed**.
-   - Seen, but fewer than ordered: **check by hand**. Two burgers that go into the bag one after another look like one burger.
-   - Never accepted, but the AI gave it at least 0.5 at some moment: **check by hand**.
+1. For each item, the AI gives a probability for each count: 0, 1, 2, more, or can't tell. Our code adds them up to "at least 1", "at least 2" and so on. If the AI is 45% sure of one burger and 45% sure of two, it's 90% sure there is at least one.
+2. "At least this many" is accepted when its probability is 0.8 or more in 3 of any 4 pictures in a row. With 2 of 3, an AI that is wrong in 3% of pictures would give a false tick in about 1 of 5 one-minute orders. With 3 of 4 it's about 1 in 100.
+3. For each item, remember the highest accepted count. Things disappear into the package, so a later picture without the item changes nothing. Never add counts from different pictures together, because the same burger would be counted twice.
+4. In every picture the AI also says if the package is open or closed. The same 3 of 4 rule applies. A closed package ends the check only if it was seen open first, after the camera was opened.
+5. **Seen isn't packed.** A closed package hides what is inside, so an ordered item that can still be seen at the end is outside. This needs no extra question to the AI.
+6. When the check ends, the first line that fits decides:
+   - Ticked by hand: **packed**. Tick removed by hand: **missing**.
+   - The package is closed and the item can still be seen: **missing**, "still on the table".
+   - The camera was closed with the button and the item can still be seen: **check by hand**. It may be on the table or in the open package.
+   - Remembered count is enough: **packed**.
+   - Seen, but fewer than ordered: **check by hand**. Two burgers that go into the package one after another look like one burger.
+   - Never accepted, but 0.5 or more in 2 of 4 pictures at some moment: **check by hand**.
    - Otherwise: **missing**.
-5. If fewer than 5 pictures were answered: "I couldn't see the order".
-6. If watching stopped for more than 5 seconds because of the internet or the AI, everything not yet seen is **check by hand**, not missing.
-7. Never show green unless every item is packed.
+7. If fewer than 5 pictures were answered: "I couldn't see the order", unless everything was ticked by hand.
+8. If watching stopped for more than 5 seconds because of the internet or the AI, everything not yet seen is **check by hand**, not missing.
+9. Never show green unless every item is packed.
 
-The numbers 0.8 and 0.5 are only a start. Keep them in one place and set them with the photo test below.
+The numbers are only a start. They are in `RULES` in `src/shared/decide.ts`. Set them with the photo test below.
 
 **Known limits. Say them openly to mentors:**
 
-- Put the food on the table first, then into the bag. The camera can't see inside a closed bag.
+- Every item must be in view for about 1.5 seconds before it goes into the package. The camera can't see inside a closed package.
+- If someone shows an item and then hides it away from the table, the app thinks it was packed.
+- A package that looks the same open and closed is hard to read. Then use the button.
 - It can't recognise what's inside a closed box. It needs to see the food, or a box that looks different.
 
 ## AI: Gemini Decision 2
 
-Google released this model on 15 December 2026. It doesn't write text. It answers fixed questions about a picture with probabilities. Google reports 120 to 170 ms per request, before internet time.
+Google released this model on 15 December 2026. It doesn't write text. It answers fixed questions about a picture with probabilities. Google's docs give no exact answer time, and say nothing about how well it counts. The photo test measures both.
 
 Put the call in `src/worker/ai.ts`. The key is the secret `GEMINI_API_KEY`, sent in the header `x-goog-api-key`.
 
@@ -138,17 +148,18 @@ The answer:
 
 - One question for each item in the order. The options go from 0 to the ordered number, plus `more` and `cant_tell`.
 - The model never sees our keys like `item_1`, so each question must be complete by itself, with the name and what it looks like.
-- `more` counts as enough.
+- `more` means more than ordered, and counts as enough.
+- One question about the package: open, closed, not in the picture, or can't tell.
 - Check every answer before using it. A missing answer for an item means `cant_tell`.
-- If Google says we send too much (error 429), send 1 picture per second. If it continues, show "Not watching" with the reason. Two pictures per second are 120 requests a minute, so check the limit of our key in Google AI Studio before the demo.
+- If Google says we send too much (error 429), send 1 picture per second. If it continues, show "Not watching" with the reason. **Use a paid key for the demo.** A free key allows 200 requests and 50,000 tokens a minute. One picture with its questions is probably about 1,000 tokens, so 2 pictures per second would be more than twice too much. With a paid key this costs about 1 cent for a one-minute order ($0.10 per million tokens).
 - Never send the key to the browser, and never print it in logs.
 
 The format comes from https://aistudio.google.com/docs/decisions-api. This API is new, so read that page before writing the call. Don't guess, and don't use memory for it.
 
 ### Photo test: do this before building the camera
 
-1. A'zam puts about 20 photos of a real table into `test-photos/`, with the right counts for each photo in one JSON file. Include missing items, a hand in the way, an open bag and a blurred photo. No people in the photos.
-2. `npm run test:ai` sends them to the model and prints right and wrong answers with probabilities, and the time of each request.
+1. A'zam puts about 20 photos of a real table into `test-photos/`, and the right answers for each photo into `test-photos/photos.json` (see `photos.example.json`). Include missing items, a hand in the way, the package open and closed, and a blurred photo. Use the same package as in the demo. No people in the photos.
+2. `npm run test:ai` makes them as small as in the app, sends them to the model and prints right and wrong answers with probabilities, and the time of each request. It counts false "seen" answers separately, because they can lead to a wrong green.
 3. Set 0.8 and 0.5 from these results. Compare `medium` with `high` resolution, and items with and without **What it looks like**.
 
 If fewer than 16 of 20 photos are right, improve the descriptions, the light or the camera angle before writing more code.
@@ -180,6 +191,10 @@ npm i -D vite @vitejs/plugin-react @cloudflare/vite-plugin@1 wrangler typescript
   "d1_databases": [
     { "binding": "DB", "database_name": "joyida-db", "database_id": "PASTE_ID_HERE", "migrations_dir": "migrations" }
   ],
+  // Protects the AI balance from one visitor. One phone sends 120 pictures a minute.
+  "ratelimits": [
+    { "name": "LOOK_LIMIT", "namespace_id": "2001", "simple": { "limit": 600, "period": 60 } }
+  ],
   "vars": { "MAX_AI_CALLS_PER_DAY": "20000" }
 }
 ```
@@ -191,10 +206,10 @@ Add `/api/health`, which makes one tiny Decisions call and returns only "ok" or 
 Steps:
 
 1. A'zam runs `npx wrangler login` himself.
-2. `npx wrangler d1 create joyida-db`, then put the ID into `wrangler.jsonc`.
+2. `npx wrangler d1 create joyida-db --location weur`, then put the ID into `wrangler.jsonc`.
 3. `npx wrangler d1 migrations apply joyida-db --local`, and later the same with `--remote`.
 4. For local work, the key goes into `.dev.vars`. For the live site, A'zam runs `npx wrangler secret put GEMINI_API_KEY` himself. Never ask him to paste a key into the chat.
-5. Scripts: `dev` is `vite`, and `deploy` is `vite build && wrangler deploy`.
+5. Scripts: `npm run dev`, `npm test`, `npm run check`, and `npm run deploy`.
 
 Test the camera on the live link with a real phone, not only on the laptop.
 
@@ -211,22 +226,21 @@ Test the camera on the live link with a real phone, not only on the laptop.
 
 - Before the camera opens for the first time, show: "Point the camera at the food, not at people. We don't save the video and we don't record sound."
 - We don't save any pictures.
-- With a free Gemini key, Google may use what we send to improve its products. That's fine for our own demo table. Use a paid key before the first real restaurant.
+- With a free Gemini key, Google may use what we send to improve its products. That's fine for our own demo table. Use a paid key for the demo and for every real restaurant.
 
 ## Real usage numbers
 
 The jury only counts traction that can be checked, so record it from the first day.
 
-- D1 table `orders`, one row for each result: `id`, `created_at`, `visitor` (a random ID from the browser), `team` (0 or 1), `items`, `result`, `was_right`, `pictures_sent`, `average_answer_ms`.
+- D1 table `orders`, one row for each result: `id`, `created_at`, `visitor` (a random ID from the browser), `team` (0 or 1), `items`, `result`, `was_right`, `pictures`, `average_answer_ms`.
 - Opening the site once with `?team=1` marks that browser as ours. Don't count it in the numbers.
 - `/stats` shows totals only: orders checked, orders with something missing, and how often it was right.
-- Add the pictures to the daily total once per order, not with one database write per picture. At `MAX_AI_CALLS_PER_DAY`, stop and say so. This protects the AI balance on a public link.
+- The server counts the AI calls itself and saves the total once every 20 calls, not with one database write per picture. At `MAX_AI_CALLS_PER_DAY`, it stops and says so. This protects the AI balance on a public link.
 
 ## Hackathon rules
 
 - All code is written during the hackathon, in this repository. Don't copy code from older projects.
 - Commit often with clear messages. Never rewrite the commit history.
-- Commit only files inside `packing-check/`.
 - `.gitignore` must include `.dev.vars`, `.env`, `.wrangler`, `node_modules` and `dist`.
 
 ## Build order
@@ -238,7 +252,7 @@ The jury only counts traction that can be checked, so record it from the first d
 5. Sounds, the three languages and the look.
 6. Usage numbers.
 
-Commit after each step. If something isn't decided here, choose the simplest option and write it in `packing-check/README.md`.
+Commit after each step. If something isn't decided here, choose the simplest option and write it in `README.md`.
 
 ## Not now
 
@@ -253,10 +267,10 @@ Don't build these until the idea is chosen. The first one comes first.
 ## Done when
 
 - [ ] The photo test ran, and its score and average time are in the README.
-- [ ] Tests cover: everything seen, one item never seen, two ordered but one seen, an item seen earlier that is now in the bag, an unclear item, a break in the internet, fewer than 5 pictures, one strange answer, and ticking by hand.
+- [ ] Tests cover: everything seen, one item never seen, two ordered but one seen, an item seen earlier that is now in the package, an item still on the table when the package closes, a package that was never seen open, an unclear item, a break in the internet, fewer than 5 pictures, one strange answer, and ticking by hand.
 - [ ] 10 real orders were packed in front of the phone, and at least 5 had something missing. The score is in the README, also if it's bad.
 - [ ] It never said "You can deliver" when something was missing. If it did, write down why.
-- [ ] The result appears within 2 seconds after **Close camera**.
+- [ ] The result appears within 3 seconds after the package is closed, and within 2 seconds after **Close camera**.
 - [ ] After a missing item, opening the camera again and showing it gives green.
 - [ ] If the camera permission is refused, the app explains how to allow it.
 - [ ] It works on an iPhone in Safari and on an Android phone in Chrome.
@@ -265,7 +279,7 @@ Don't build these until the idea is chosen. The first one comes first.
 
 1. Put 4 or 5 things that look very different on the mentor's table, next to a bag.
 2. Say: "Pack this order, but secretly leave one thing out."
-3. Hold the phone a bit above the table, looking down. Ticks appear while they pack.
-4. Close the camera. The phone says what they left out.
-5. They add it, you open the camera again, and it says: "Everything is good. You can deliver."
+3. Hold the phone a bit above the table, looking down, with the open package in view. Ticks appear while they pack.
+4. They close the package. The phone says by itself what they left out.
+5. You open the camera again, they open the package, add it and close it. The phone says: "Everything is good. You can deliver."
 6. Ask: "Which restaurant would let us try this today?"
