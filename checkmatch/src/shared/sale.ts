@@ -13,6 +13,10 @@ export type Notice =
   | { type: "mixed"; entered: string[]; seen: string[] }
   /** Products left the counter before the payment, so nobody can compare them any more. */
   | { type: "gone"; was: number; now: number }
+  /** The total is clear, but not which products they are. Maybe they aren't in the list. */
+  | { type: "not_recognised" }
+  /** No picture came back after "Pay". */
+  | { type: "no_answer" }
   | { type: "no_camera" };
 
 export type Phase =
@@ -151,9 +155,15 @@ function settle(sale: Sale, products: Product[], now: number, camera: boolean): 
 
   const isLate = now - sale.phase.since >= RULES.payMs;
   const verdict = judge(sale, products, isLate);
-  if (!verdict) return isLate ? warn(sale, "amber", [{ type: "unsure" }]) : sale;
+  if (!verdict) return isLate ? warn(sale, "amber", [whyNot(sale)]) : sale;
   if (!verdict.notices.length) return { ...sale, phase: { name: "paid", matched: true } };
   return warn(sale, verdict.level, verdict.notices);
+}
+
+/** Why there is no result. The cashier must know if it's the AI, the picture or the product list. */
+function whyNot({ recent, check }: Sale): Notice {
+  if (!isFresh(recent, check)) return { type: "no_answer" };
+  return { type: steady(recent, ({ total }) => total) === null ? "unsure" : "not_recognised" };
 }
 
 /** null means: the pictures don't say enough yet. No notices means: everything matches. */
@@ -176,7 +186,8 @@ function judge(sale: Sale, products: Product[], isLate: boolean): { level: "red"
   const findings = compare({ products, cart: sale.cart, seen: clean, total: { now: total, max: total }, atPay: true });
 
   const isOpen = findings.some((finding) => finding.type === "unsure" || finding.type === "unknown");
-  if (isOpen && flickers) return isLate ? { level: "amber", notices: [{ type: "unsure" }] } : null;
+  if (isOpen && flickers && !isLate) return null;
+  if (findings.some((finding) => finding.type === "unsure") || (isOpen && flickers)) return { level: "amber", notices: [{ type: "not_recognised" }] };
 
   const over = findings.filter((finding) => finding.type === "over");
   const missing = findings.filter((finding) => finding.type === "not_entered");

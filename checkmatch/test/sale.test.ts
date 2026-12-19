@@ -164,7 +164,7 @@ describe("never green for a sale with a difference", () => {
   test("no fresh picture in time, or it isn't clear", () => {
     const s = ready().enter("cola").pay().wait(RULES.payMs - 1);
     expect(s.level).toBe("checking");
-    expect([s.wait(1).level, s.notices]).toEqual(["amber", [{ type: "unsure" }]]);
+    expect([s.wait(1).level, s.notices]).toEqual(["amber", [{ type: "no_answer" }]]);
     expect(ready().enter("cola", "water", "chips", "tea").pay().see(ALL, 4, null).wait(RULES.payMs).notices).toEqual([{ type: "unsure" }]);
   });
   test("nothing was ever counted", () => expect(shop().enter("cola").pay().wait(RULES.payMs).level).toBe("amber"));
@@ -206,7 +206,16 @@ describe("never blames an honest cashier", () => {
   });
   test("the AI doesn't recognise an entered product", () => {
     const s = shop().see({ cola: 1 }, 3, 2).enter("cola", "water").pay().see({ cola: 1 }, 1, 2);
-    expect([s.level, s.notices]).toEqual(["amber", [{ type: "unsure" }]]);
+    expect([s.level, s.notices]).toEqual(["amber", [{ type: "not_recognised" }]]);
+  });
+  test("two things from outside the list, and two colas in the register", () => {
+    const s = shop().see({}, 3, 2).enter("cola", "cola").pay().see({}, 1, 2);
+    expect([s.level, s.notices]).toEqual(["amber", [{ type: "not_recognised" }]]);
+  });
+  test("the total is clear, but the AI can't decide if it's a cola", () => {
+    const s = shop().see({ cola: null }, 3, 1).enter("cola").pay().see({ cola: null }, 3, 1);
+    expect(s.level).toBe("checking");
+    expect([s.wait(RULES.payMs).level, s.notices]).toEqual(["amber", [{ type: "not_recognised" }]]);
   });
   test("the cashier can correct the sale during a warning, and Pay checks again", () => {
     const s = ready().enter("water", "chips", "tea").pay().see(ALL).enter("cola");

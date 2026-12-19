@@ -19,7 +19,7 @@ const TOKENS = { picture: 1290, product: 130 };
 
 /** Why a picture is sent, and how much must stay for more important ones. "Pay" may use up everything, so it never waits. */
 type Reason = "asked" | "changed" | "calm";
-const KEEP: Record<Reason, number> = { asked: 0, changed: TOKENS_PER_MINUTE / 8, calm: (TOKENS_PER_MINUTE * 7) / 8 };
+const KEEP: Record<Reason, number> = { asked: 0, changed: TOKENS_PER_MINUTE / 4, calm: (TOKENS_PER_MINUTE * 7) / 8 };
 
 const SAMPLE_MS = 100;
 const FAST_MS = 350;
@@ -137,14 +137,16 @@ export function watch(video: HTMLVideoElement, track: MediaStreamTrack, room: st
       camera.forget();
     }
 
-    const { changed, moving, scene } = camera.sample();
+    // A new scene gets 3 pictures at once. When half of the limit is used, it gets one, and more only if that one shows another number.
+    const atOnce = tokensLeft() > TOKENS_PER_MINUTE / 2 ? AT_ONCE : 1;
+    const { changed, moving, scene } = camera.sample(atOnce);
     if (scene) finder.update(scene, moving, steady(recent, (look) => look.total), camera.picture);
     if (changed) again = 0;
     // When the AI still isn't sure after that, more pictures of the same scene don't help. Save them for the next change.
     const isWorthIt = changed || (!isSteady(recent) && again < RULES.times);
-    // When nothing changed, one new picture that agrees with the last ones is enough for an answer.
+    // One new picture that agrees with the last ones is enough for an answer.
     const isLate = performance.now() - sentAt > LATE_MS;
-    const needed = changed || isLate || !isSteady(recent) ? RULES.times : 1;
+    const needed = isLate || !isSteady(recent) ? RULES.times : changed ? atOnce : 1;
     const reason: Reason = !isAnswered && asked < needed ? "asked" : isWorthIt ? "changed" : "calm";
     const isFirst = asked === 0 && !pause;
     const rest = Math.max(pause, reason === "calm" ? SLOW_MS : reason === "changed" && moving ? MOVING_MS : FAST_MS);
@@ -184,7 +186,7 @@ function sharpest(video: HTMLVideoElement) {
   let keptAt = 0;
   let kept: Scene | null = null;
   let samples: Scene[] = [];
-  /** The last pictures that were sent. One picture proves nothing, so a new scene is sent 3 times without waiting. */
+  /** The last pictures that were sent. */
   let sent: (Scene | null)[] = Array.from({ length: RULES.times }, () => null);
 
   function copy(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, longest: number) {
@@ -204,8 +206,8 @@ function sharpest(video: HTMLVideoElement) {
   }
 
   return {
-    /** Looks at the video now. `changed` means that this wasn't sent 3 times yet. */
-    sample(): { changed: boolean; moving: boolean; scene: Scene | null } {
+    /** Looks at the video now. `changed` means that this wasn't sent so many times yet. */
+    sample(times: number): { changed: boolean; moving: boolean; scene: Scene | null } {
       if (!video.videoWidth || !video.clientWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return { changed: false, moving: false, scene: null };
       copy(small, smallContext, 160);
       const { sharpness, scene } = measure(smallContext.getImageData(0, 0, small.width, small.height));
@@ -217,7 +219,7 @@ function sharpest(video: HTMLVideoElement) {
       }
       const moving = samples.some((before) => !isSame(scene, before));
       samples = [...samples.slice(1 - STILL_SAMPLES), scene];
-      return { changed: sent.some((before) => !isSame(scene, before)), moving, scene };
+      return { changed: sent.slice(-times).some((before) => !isSame(scene, before)), moving, scene };
     },
     /** The next picture must be a new one. */
     forget() {

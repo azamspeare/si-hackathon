@@ -192,6 +192,10 @@ function explain(t: Texts, notice: Notice, nameOf: (id: string) => string): [tit
       return [t.gone(notice.was, notice.now), t.goneHelp];
     case "unsure":
       return [t.unsure];
+    case "not_recognised":
+      return [t.notRecognised, t.notRecognisedHelp];
+    case "no_answer":
+      return [t.noAnswer, t.noAnswerHelp];
     case "no_camera":
       return [t.noCamera];
   }

@@ -108,6 +108,7 @@ In the app the frames came 1.6 to 3.4 seconds after the products were put down. 
 - `compare` is unchanged, but by itself it showed green when the cashier left out a product and bagged it before **Pay**. So `sale.ts` looks first if the counter has fewer products than before. Then it says "4 were on the counter, now 3", in amber.
 - **Pay** needs a picture that was taken after the click. When nothing moved, one that agrees with the last two is enough. **New sale** works the same way. If the answer takes longer than a second, the phone sends another one. The laptop sends a number to the phone, and the phone sends it back with every new picture. So no clocks have to agree.
 - If the total is right but one product looks like another, the warning is amber: "Check by hand: Tea or Water?". The AI can mix them up, and a mistake must not accuse an honest person.
+- PRODUCT.md has one text, "I can't see clearly", when there is no result. Now there are three, because each needs another answer: "I can't see clearly" (the picture), "I don't recognise some products" (the product list) and "The AI hasn't answered yet" (the limit or the internet).
 - If the entered products alone make up the total, the AI only imagined any other product, and it is ignored. The total was right much more often than the names.
 - PRODUCT.md warns before **Pay** when a product was entered too often. Now every warning comes after **Pay**: first the camera counts, then the cashier enters, then one comparison. The cashier can correct a wrong click in peace, and the payment still stops in time.
 - The products can be entered before the count is ready. So a slow AI never blocks the register.
@@ -118,7 +119,8 @@ In the app the frames came 1.6 to 3.4 seconds after the products were put down. 
 - When the AI isn't sure, the phone sends 3 more pictures of the same scene and then one every 2 seconds. Before, it used up the free limit, and the next change had to wait for 5 seconds.
 - Pictures are 512 px, not 1024. On 30 photos they were counted equally well, and the answer came faster.
 - Up to 3 pictures are on the way together, because a steady count needs 3. While a hand moves the phone waits. While nothing changes there is one every 2 seconds, but with a free key only about 3 a minute, so the limit is there when a sale needs it.
-- The phone adds up what it used in the last 60 seconds. Failed pictures don't count.
+- The phone adds up what it used in the last 60 seconds. Failed pictures don't count. When half of the limit is used, a new scene gets one picture instead of three, and a quarter is always kept for **Pay** and **New sale**.
+- A phone in a hand makes many new scenes. In a simulation with a free key, 4 sales in 40 seconds were all right with a normal hand, and 3 of 4 while walking. A stand is still better.
 - The phone says "alive" every second. If that stops for 3 seconds, the laptop says "The camera isn't connected". Waiting for an answer of the AI would be wrong, because it sometimes takes longer than 3 seconds.
 - Every question about a product also names the other products. Without them the AI took one product for another more than twice as often.
 
