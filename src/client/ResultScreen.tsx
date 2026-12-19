@@ -32,7 +32,7 @@ export function ResultScreen({ t, items, memory: before, onAnswer, onCameraAgain
             // biome-ignore lint/suspicious/noArrayIndexKey: the order can't change here
             <li key={i}>
               <button type="button" onClick={() => confirm(i)}>
-                <Tick on={false} />
+                <Tick />
                 <span>
                   {item.qty > 1 && `${item.qty} × `}
                   {item.name}

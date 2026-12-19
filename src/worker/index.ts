@@ -12,6 +12,7 @@ const MAX_PICTURE_BYTES = 1_000_000;
 const name = z.string().trim().min(1).max(60);
 const qty = z.int().min(1).max(9);
 const Items = z.array(z.object({ name, looks: z.string().trim().max(120), qty })).min(1).max(20) satisfies z.ZodType<Item[]>;
+const Indexes = z.array(z.int().min(0)).max(20);
 
 const Report = z.object({
   id: z.uuid(),
@@ -54,8 +55,10 @@ app.post("/look", async (c) => {
   const form = await c.req.formData();
   const picture = form.get("picture");
   const items = Items.safeParse(parseJson(form.get("items")));
-  if (!items.success || !(picture instanceof File) || picture.size > MAX_PICTURE_BYTES) return c.json({ error: "Bad request" }, 400);
-  return c.json(await lookAt(c.env.GEMINI_API_KEY, await picture.arrayBuffer(), items.data));
+  const find = Indexes.safeParse(parseJson(form.get("find") ?? "[]"));
+  if (!items.success || !find.success || find.data.some((i) => i >= items.data.length)) return c.json({ error: "Bad request" }, 400);
+  if (!(picture instanceof File) || picture.size > MAX_PICTURE_BYTES) return c.json({ error: "Bad request" }, 400);
+  return c.json(await lookAt(c.env.GEMINI_API_KEY, await picture.arrayBuffer(), items.data, find.data));
 });
 
 app.post("/orders", async (c) => {

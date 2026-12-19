@@ -41,8 +41,7 @@ export function OrderScreen({ t, lang, items, onLang, onItems, onOpen }: Props) 
         </div>
       </header>
 
-      <section className="receipt">
-        <h2>{t.order}</h2>
+      <section className="receipt" aria-label={t.order}>
         <ul>
           {items.map((item, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: rows have no other identity and never move
@@ -67,7 +66,7 @@ export function OrderScreen({ t, lang, items, onLang, onItems, onOpen }: Props) 
               </div>
               <div className="qty">
                 <button type="button" aria-label={`${item.qty > 1 ? t.less : t.remove}: ${item.name}`} onClick={() => less(i)}>
-                  {item.qty > 1 ? "−" : "×"}
+                  {item.qty > 1 ? "−" : <Bin />}
                 </button>
                 <output>{item.qty}</output>
                 <button type="button" aria-label={`${t.more}: ${item.name}`} disabled={item.qty >= MAX_QTY} onClick={() => change(i, { qty: item.qty + 1 })}>
@@ -91,3 +90,9 @@ export function OrderScreen({ t, lang, items, onLang, onItems, onOpen }: Props) 
     </main>
   );
 }
+
+const Bin = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />
+  </svg>
+);

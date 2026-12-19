@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import type { Problem } from "../shared/api.ts";
-import { addLook, type Item, isPackageClosed, isTicked, type Memory, setByHand } from "../shared/decide.ts";
+import { addLook, type Item, isChecking, isPackageClosed, isTicked, isUrgent, type Memory, type Place, setByHand, toFind } from "../shared/decide.ts";
+import { play } from "./sound.ts";
 import { Tick } from "./Tick.tsx";
 import type { Texts } from "./texts.ts";
 import { openCamera, watch } from "./watch.ts";
@@ -17,7 +18,7 @@ type Status = "opening" | "watching" | "checking" | "denied" | "noCamera";
 
 export function CameraScreen({ t, items, memory: before, onDone, onBack }: Props) {
   const video = useRef<HTMLVideoElement>(null);
-  const finish = useRef(() => {});
+  const finish = useRef((_wait: boolean) => {});
   const [memory, setMemory] = useState(before);
   const [status, setStatus] = useState<Status>("opening");
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -34,7 +35,7 @@ export function CameraScreen({ t, items, memory: before, onDone, onBack }: Props
   useEffect(() => {
     let closed = false;
     let stream: MediaStream | undefined;
-    let stop = async () => {};
+    let stop = async (_wait: boolean) => {};
     let answers = 0;
     let totalMs = 0;
 
@@ -44,11 +45,11 @@ export function CameraScreen({ t, items, memory: before, onDone, onBack }: Props
     }
 
     let finishing = false;
-    finish.current = async () => {
+    finish.current = async (wait) => {
       if (finishing) return;
       finishing = true;
       setStatus("checking");
-      await stop();
+      await stop(wait);
       if (closed) return;
       close();
       onDone(latest.current, answers ? Math.round(totalMs / answers) : 0);
@@ -64,11 +65,15 @@ export function CameraScreen({ t, items, memory: before, onDone, onBack }: Props
           look(look, ms) {
             answers++;
             totalMs += ms;
+            const ticks = countTicks(latest.current);
             update((m) => addLook(m, look));
-            if (isPackageClosed(latest.current)) finish.current();
+            if (isPackageClosed(latest.current)) finish.current(false);
+            else if (countTicks(latest.current) > ticks) play("seen");
           },
           problem: setProblem,
           blind: () => update((m) => ({ ...m, blind: true })),
+          isUrgent: () => isUrgent(latest.current),
+          toFind: () => toFind(latest.current),
         });
       } catch (error) {
         if (!closed) setStatus((error as Error).name === "NotAllowedError" ? "denied" : "noCamera");
@@ -77,7 +82,7 @@ export function CameraScreen({ t, items, memory: before, onDone, onBack }: Props
 
     return () => {
       close();
-      void stop();
+      void stop(false);
     };
   }, []);
 
@@ -99,16 +104,35 @@ export function CameraScreen({ t, items, memory: before, onDone, onBack }: Props
     );
   }
 
+  const ticks = countTicks(memory);
+  const all = ticks === items.length;
+  const broken = status === "watching" && problem;
+  const tone = broken ? "bad" : status === "checking" || items.some((_, i) => isChecking(memory, i)) ? "checking" : all ? "all" : status;
+  const next = !memory.opened ? t.showPackage : all ? t.closePackage : t.packOrder;
+
   return (
-    <main className="camera">
-      <video ref={video} playsInline muted autoPlay />
+    <main className={`camera ${tone}`}>
+      <section className="view">
+        <video ref={video} playsInline muted autoPlay />
+        {items.map((item, i) => {
+          const place = memory.place[i];
+          // biome-ignore lint/suspicious/noArrayIndexKey: the order can't change here
+          return place && <Label key={i} place={place} name={item.name} found={isTicked(memory, i)} checking={t.checking} />;
+        })}
+        <p className="next" role="status">
+          {broken ? `${t.notWatching}: ${t.problems[broken]}` : status === "watching" ? next : t[status]}
+        </p>
+      </section>
 
-      <div className={`status ${problem ? "bad" : status}`} role="status">
-        <b>{status === "watching" ? (problem ? `${t.notWatching}: ${t.problems[problem]}` : t.watching) : t[status]}</b>
-        {status === "watching" && !problem && <span>{memory.opened ? t.packAndClose : t.showPackage}</span>}
-      </div>
-
-      <section className="receipt">
+      <section className="card">
+        <header>
+          <h1>{t.order}</h1>
+          {status !== "opening" && <span className="chip">{tone === "bad" ? t.notWatching : tone === "checking" ? t.checking : t.watching}</span>}
+          <b>
+            {ticks}/{items.length}
+          </b>
+          <progress value={ticks} max={items.length} aria-label={t.of(ticks, items.length)} />
+        </header>
         <ul>
           {items.map((item, i) => {
             const ticked = isTicked(memory, i);
@@ -116,20 +140,37 @@ export function CameraScreen({ t, items, memory: before, onDone, onBack }: Props
               // biome-ignore lint/suspicious/noArrayIndexKey: the order can't change here
               <li key={i}>
                 <button type="button" aria-pressed={ticked} onClick={() => update((m) => setByHand(m, i, !ticked))}>
-                  <Tick on={ticked} />
+                  <Tick state={ticked ? "on" : isChecking(memory, i) ? "checking" : ""} />
                   <span className="name">{item.name}</span>
-                  {item.qty > 1 && <span className="count">{t.of(ticked ? item.qty : memory.best[i]!, item.qty)}</span>}
+                  {item.qty > 1 && (
+                    <span className="count">
+                      {ticked ? item.qty : memory.best[i]}/{item.qty}
+                    </span>
+                  )}
                 </button>
               </li>
             );
           })}
         </ul>
-        <p>{t.tapHint}</p>
-        <button type="button" className="main" disabled={status !== "watching"} onClick={() => finish.current()}>
+        <button type="button" className="main" disabled={status !== "watching"} onClick={() => finish.current(true)}>
           {t.closeCamera}
         </button>
       </section>
     </main>
+  );
+}
+
+const countTicks = (memory: Memory) => memory.qty.filter((_, i) => isTicked(memory, i)).length;
+
+/** Corners around the item on the picture. "Checking" at first, then its name, and then it goes away. */
+function Label({ place: [x, y], name, found, checking }: { place: Place; name: string; found: boolean; checking: string }) {
+  return (
+    <div className={found ? "label found" : "label"} style={{ "--x": x, "--y": y } as CSSProperties} aria-hidden="true">
+      <span>
+        <Tick state={found ? "on" : "checking"} />
+        {found ? name : checking}
+      </span>
+    </div>
   );
 }
 

@@ -11,10 +11,11 @@ export class WatchError extends Error {
   }
 }
 
-/** Sends one picture and returns what the AI saw in it. */
-export async function look(items: string, picture: Blob): Promise<Look> {
+/** Sends one picture and returns what the AI saw in it. For the items in `find` it also says where they are. */
+export async function look(items: string, find: number[], picture: Blob): Promise<Look> {
   const body = new FormData();
   body.set("items", items);
+  body.set("find", JSON.stringify(find));
   body.set("picture", picture, "picture.jpg");
   const response = await fetch("/api/look", { method: "POST", body, signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => {
     throw new WatchError("offline");

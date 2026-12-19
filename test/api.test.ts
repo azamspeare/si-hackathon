@@ -1,6 +1,7 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { OrderReport } from "../src/shared/api.ts";
+import type { Look } from "../src/shared/decide.ts";
 import { RESOLUTION } from "../src/worker/ai.ts";
 import app from "../src/worker/index.ts";
 
@@ -22,9 +23,10 @@ afterEach(() => vi.unstubAllGlobals());
 const choice = (probabilities: Record<string, number>) => ({ type: "choice", probabilities });
 const burgers = [{ name: "burger", looks: "round, in white paper", qty: 2 }];
 
-function picture(items: unknown, bytes = new Uint8Array([1, 2, 3])) {
+function picture(items: unknown, bytes = new Uint8Array([1, 2, 3]), find: unknown = []) {
   const body = new FormData();
   body.set("items", JSON.stringify(items));
+  body.set("find", JSON.stringify(find));
   body.set("picture", new File([bytes], "picture.jpg", { type: "image/jpeg" }));
   return { method: "POST", body };
 }
@@ -35,7 +37,7 @@ describe("POST /api/look", () => {
       answers: { package: choice({ open: 0.9, closed: 0.1 }), item_0: choice({ "0": 0.05, "1": 0.45, "2": 0.4, more: 0.05, cant_tell: 0.05 }) },
     });
     const res = await call("/look", picture(burgers));
-    expect(await res.json()).toEqual({ seen: [[0.9, 0.45]], open: 0.9, closed: 0.1 });
+    expect(await res.json()).toEqual({ seen: [[0.9, 0.45]], at: [null], open: 0.9, closed: 0.1 });
 
     expect(headers()).toMatchObject({ "x-goog-api-key": "test-key" });
     expect(sent()).toMatchObject({
@@ -44,11 +46,22 @@ describe("POST /api/look", () => {
     });
     expect(Object.keys(sent().questions.item_0.criteria)).toEqual(["0", "1", "2", "more", "cant_tell"]);
     expect(sent().questions.item_0.instructions).toContain("burger (round, in white paper)");
+    expect(Object.keys(sent().questions)).toEqual(["package", "item_0"]);
+  });
+
+  test("finds the place only of the items we ask for", async () => {
+    const { sent } = google({
+      answers: { where_1: choice({ "top left": 0.1, "top center": 0.4, "top right": 0.4, none: 0.1 }), where_2: choice({ "top left": 0.3, none: 0.7 }) },
+    });
+    const three = ["burger", "fries", "cola"].map((name) => ({ name, looks: "", qty: 1 }));
+    const { at } = await (await call("/look", picture(three, undefined, [1, 2]))).json<Look>();
+    expect(at).toEqual([null, [0.611, 0.167], null]);
+    expect(Object.keys(sent().questions)).toEqual(["package", "item_0", "item_1", "item_2", "where_1", "where_2"]);
   });
 
   test("a missing or broken answer counts as can't tell", async () => {
     google({ answers: { package: { type: "choice" } } });
-    expect(await (await call("/look", picture(burgers))).json()).toEqual({ seen: [[0, 0]], open: 0, closed: 0 });
+    expect(await (await call("/look", picture(burgers))).json()).toEqual({ seen: [[0, 0]], at: [null], open: 0, closed: 0 });
   });
 
   test.each([
@@ -64,7 +77,7 @@ describe("POST /api/look", () => {
 
   test("refuses bad orders and huge pictures without asking Google", async () => {
     const { fake } = google({});
-    const bad = [picture([]), picture([{ name: "", looks: "", qty: 1 }]), picture([{ name: "x", looks: "", qty: 99 }]), picture(burgers, new Uint8Array(1_000_001))];
+    const bad = [picture([]), picture([{ name: "", looks: "", qty: 1 }]), picture([{ name: "x", looks: "", qty: 99 }]), picture(burgers, new Uint8Array(1_000_001)), picture(burgers, undefined, [1])];
     for (const init of bad) expect((await call("/look", init)).status).toBe(400);
     expect(fake).not.toHaveBeenCalled();
   });

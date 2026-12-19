@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { addLook, decide, isPackageClosed, isTicked, type Item, type Memory, newMemory, reopen, setByHand } from "../src/shared/decide.ts";
+import {
+  addLook, decide, isChecking, isPackageClosed, isTicked, isUrgent, type Item, type Memory, newMemory, type Place, reopen, setByHand, toFind,
+} from "../src/shared/decide.ts";
 
 const item = (name: string, qty = 1): Item => ({ name, looks: "", qty });
 const burgerAndSauce = [item("burger"), item("sauce")];
@@ -9,6 +11,7 @@ const look = (pack: "open" | "closed" | "none", ...seen: (number | number[])[]) 
   seen: seen.map((p) => (typeof p === "number" ? [p] : p)),
   open: pack === "open" ? 0.95 : 0.02,
   closed: pack === "closed" ? 0.95 : 0.02,
+  at: seen.map((): Place => [0.5, 0.5]),
 });
 
 const show = (memory: Memory, pictures: number, ...args: Parameters<typeof look>) =>
@@ -68,13 +71,21 @@ describe("the result", () => {
     expect(decide(m)).toEqual({ result: "check", states: ["packed", "check"] });
   });
 
-  test("one or two strange answers never tick an item", () => {
+  test("one strange answer never ticks an item", () => {
     let m = show(newMemory(burgerAndSauce), 4, "open", 0.95, 0.02);
     m = show(m, 1, "open", 0.95, 0.99);
     m = show(m, 4, "open", 0.95, 0.02);
     m = show(m, 3, "closed", 0, 0);
     expect(decide(m)).toEqual({ result: "missing", states: ["packed", "missing"] });
-    expect(isTicked(show(newMemory(burgerAndSauce), 2, "open", 0.95, 0.99), 1)).toBe(false);
+  });
+
+  test("2 pictures are enough only when the AI has almost no doubt", () => {
+    expect(isTicked(show(newMemory(burgerAndSauce), 1, "open", 0, 0.99), 1)).toBe(false);
+    expect(isTicked(show(newMemory(burgerAndSauce), 2, "open", 0, 0.96), 1)).toBe(true);
+    expect(isTicked(show(newMemory(burgerAndSauce), 2, "open", 0, 0.9), 1)).toBe(false);
+    expect(isTicked(show(newMemory(burgerAndSauce), 3, "open", 0, 0.9), 1)).toBe(true);
+    const apart = show(show(show(newMemory(burgerAndSauce), 1, "open", 0, 0.99), 1, "open", 0, 0.02), 1, "open", 0, 0.99);
+    expect(isTicked(apart, 1)).toBe(false);
   });
 
   test("missing and unsure together: missing wins", () => {
@@ -105,6 +116,13 @@ describe("the package", () => {
     expect(isPackageClosed(show(m, 1, "open", 0, 0))).toBe(false);
   });
 
+  test("2 pictures never end the check, even without doubt: a hand that folds the bag looks like a closed bag", () => {
+    const sure = { ...look("closed", 0, 0), closed: 0.99 };
+    const m = addLook(addLook(show(newMemory(burgerAndSauce), 4, "open", 0, 0), sure), sure);
+    expect(isPackageClosed(m)).toBe(false);
+    expect(isPackageClosed(addLook(m, sure))).toBe(true);
+  });
+
   test("camera closed by the button with an item in view: check by hand", () => {
     const m = show(newMemory(burgerAndSauce), 6, "open", 0.95, 0.95);
     expect(decide(m)).toEqual({ result: "check", states: ["check", "check"] });
@@ -113,6 +131,50 @@ describe("the package", () => {
   test("camera closed by the button and nothing in view: good", () => {
     const m = show(show(newMemory(burgerAndSauce), 4, "none", 0.95, 0.95), 3, "none", 0, 0);
     expect(decide(m).result).toBe("good");
+  });
+});
+
+describe("while watching", () => {
+  const calm = show(newMemory([item("burger", 2), item("sauce")]), 4, "open", [0.02, 0], 0.02);
+
+  test("a seen item is checked first, then ticked", () => {
+    const first = show(calm, 1, "open", [0.02, 0], 0.97);
+    expect([isChecking(first, 1), isTicked(first, 1)]).toEqual([true, false]);
+    const second = show(first, 1, "open", [0.02, 0], 0.97);
+    expect([isChecking(second, 1), isTicked(second, 1)]).toEqual([false, true]);
+  });
+
+  test("one of two is ticked off: only a second one is worth checking", () => {
+    const one = show(calm, 3, "open", [0.95, 0.02], 0);
+    expect(isChecking(one, 0)).toBe(false);
+    expect(isChecking(show(one, 1, "open", [0.95, 0.7], 0), 0)).toBe(true);
+  });
+
+  test("the label follows an item until its tick, then stays", () => {
+    const at = (m: Memory, x: number, p: number) => addLook(m, { ...look("open", [0, 0], p), at: [null, [x, 0.5]] });
+    let m = at(calm, 0.2, 0.9);
+    expect(m.place).toEqual([null, [0.2, 0.5]]);
+    expect(at(m, 0.3, 0.1).place[1]).toBe(null);
+    m = at(at(m, 0.3, 0.9), 0.4, 0.9);
+    expect([isTicked(m, 1), m.place[1]]).toEqual([true, [0.4, 0.5]]);
+    expect(at(m, 0.8, 0.9).place[1]).toEqual([0.4, 0.5]);
+    expect(reopen(m).place).toEqual([null, null]);
+  });
+
+  test("asks for the place until a ticked item has its label", () => {
+    const none = { ...look("open", [0, 0], 0.97), at: [null, null] };
+    expect(toFind(calm)).toEqual([]);
+    const ticked = addLook(addLook(calm, none), none);
+    expect([isTicked(ticked, 1), toFind(ticked)]).toEqual([true, [1]]);
+    const found = addLook(ticked, { ...none, at: [null, [0.3, 0.4]] });
+    expect([found.place[1], toFind(found)]).toEqual([[0.3, 0.4], []]);
+  });
+
+  test("hurries only while something needs proof", () => {
+    expect(isUrgent(newMemory(burgerAndSauce))).toBe(true);
+    expect(isUrgent(calm)).toBe(false);
+    expect(isUrgent(show(calm, 1, "open", [0.02, 0], 0.6))).toBe(true);
+    expect(isUrgent(show(calm, 1, "closed", [0.02, 0], 0.02))).toBe(true);
   });
 });
 

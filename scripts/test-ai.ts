@@ -47,7 +47,7 @@ async function run(title: string, order: Item[], resolution: Resolution) {
   // One after another, so the times are the same as in the app.
   for (const [p, photo] of photos.entries()) {
     const began = performance.now();
-    const look = await lookAt(key, pictures[p]!, order, resolution);
+    const look = await lookAt(key, pictures[p]!, order, [], resolution);
     ms.push(performance.now() - began);
 
     const mistakes: string[] = [];
@@ -79,7 +79,7 @@ function makeSmall(files: string[]): ArrayBuffer[] {
   try {
     return files.map((file, i) => {
       const small = join(folder, `${i}.jpg`);
-      execFileSync("sips", ["-Z", "768", "-s", "format", "jpeg", "-s", "formatOptions", "70", join(FOLDER, file), "--out", small], { stdio: ["ignore", "ignore", "inherit"] });
+      execFileSync("sips", ["-Z", "512", "-s", "format", "jpeg", "-s", "formatOptions", "65", join(FOLDER, file), "--out", small], { stdio: ["ignore", "ignore", "inherit"] });
       return new Uint8Array(readFileSync(small)).buffer;
     });
   } finally {

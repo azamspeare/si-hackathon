@@ -10,10 +10,15 @@ export interface Item {
   qty: number;
 }
 
+/** A place in the picture, from 0 (left, top) to 1 (right, bottom). */
+export type Place = [x: number, y: number];
+
 /** What the AI saw in one picture. */
 export interface Look {
   /** seen[i][n - 1] is the probability that at least n of item i can be seen. */
   seen: number[][];
+  /** Where item i is, if the AI can tell. */
+  at: (Place | null)[];
   /** Probabilities that the package is open or closed. */
   open: number;
   closed: number;
@@ -27,6 +32,9 @@ export const RULES = {
   window: 4,
   sureTimes: 3,
   maybeTimes: 2,
+  /** The fast way: 2 pictures in a row are enough when the AI has almost no doubt. Only for food, not for the package. */
+  verySure: 0.95,
+  verySureTimes: 2,
   minPictures: 5,
   maxGapMs: 5000,
 };
@@ -39,6 +47,8 @@ export interface Memory {
   maybe: boolean[];
   /** Ticked (true) or unticked (false) by a person. This always wins over the AI. */
   hand: (boolean | null)[];
+  /** Where each item was seen last, until it got its tick. Only for the label on the picture. */
+  place: (Place | null)[];
   /** The last few pictures since the camera was opened. */
   recent: Look[];
   /** The package was seen open since the camera was opened. */
@@ -56,6 +66,7 @@ export const newMemory = (items: Item[]): Memory => ({
   best: items.map(() => 0),
   maybe: items.map(() => false),
   hand: items.map(() => null),
+  place: items.map(() => null),
   recent: [],
   opened: false,
   pictures: 0,
@@ -67,7 +78,8 @@ const times = (looks: Look[], probability: (look: Look) => number, level: number
 
 export function addLook(memory: Memory, look: Look): Memory {
   const recent = [...memory.recent, look].slice(-RULES.window);
-  const sure = (p: (look: Look) => number) => times(recent, p, RULES.sure) >= RULES.sureTimes;
+  const sure = (p: (look: Look) => number) =>
+    times(recent, p, RULES.sure) >= RULES.sureTimes || times(recent.slice(-RULES.verySureTimes), p, RULES.verySure) >= RULES.verySureTimes;
   return {
     ...memory,
     recent,
@@ -81,7 +93,29 @@ export function addLook(memory: Memory, look: Look): Memory {
     maybe: memory.maybe.map(
       (was, i) => was || times(recent, (l) => l.seen[i]?.[0] ?? 0, RULES.maybe) >= RULES.maybeTimes,
     ),
+    place: memory.place.map((place, i) => {
+      if (isTicked(memory, i) && place) return place;
+      return mayShow(look, i, 1) ? (look.at[i] ?? place) : null;
+    }),
   };
+}
+
+/** One picture says that at least this many can be seen. It's not proven yet. */
+const mayShow = (look: Look | undefined, i: number, count: number) => (look?.seen[i]?.[count - 1] ?? 0) >= RULES.maybe;
+
+/** The newest picture shows something that isn't ticked yet, so the next pictures decide. */
+export const isChecking = (memory: Memory, i: number) =>
+  !isTicked(memory, i) && memory.best[i]! < memory.qty[i]! && mayShow(memory.recent.at(-1), i, memory.best[i]! + 1);
+
+/** Items for which the AI should also say where they are: seen now, but without a label that can stay. */
+export const toFind = (memory: Memory): number[] =>
+  memory.qty.flatMap((_, i) => (mayShow(memory.recent.at(-1), i, 1) && !(isTicked(memory, i) && memory.place[i]) ? [i] : []));
+
+/** Something is waiting for proof, so the next pictures should come fast. */
+export function isUrgent(memory: Memory): boolean {
+  const last = memory.recent.at(-1);
+  const changing = last && (memory.opened ? last.closed : last.open) >= RULES.maybe;
+  return memory.recent.length < RULES.window || Boolean(changing) || memory.qty.some((_, i) => isChecking(memory, i));
 }
 
 const closedLooks = (memory: Memory) => memory.recent.filter((look) => look.closed >= RULES.sure);
@@ -129,6 +163,7 @@ export function reopen(memory: Memory): Memory {
     ...memory,
     recent: [],
     opened: false,
+    place: memory.place.map(() => null),
     best: memory.best.map((best, i) => (states[i] === "outside" ? 0 : best)),
     hand: memory.hand.map((hand) => hand || null),
   };

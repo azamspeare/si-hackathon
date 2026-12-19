@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { z } from "zod";
 import type { Problem } from "../shared/api.ts";
-import type { Item, Look } from "../shared/decide.ts";
+import type { Item, Look, Place } from "../shared/decide.ts";
 
 /** Gemini Decision 2 answers fixed questions with probabilities: https://aistudio.google.com/docs/decisions-api */
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/decisions";
@@ -21,14 +21,29 @@ export class AiError extends Error {
 }
 
 /** The model never sees our keys like item_0, so each question must be complete by itself. Every word costs tokens. */
-function itemQuestion({ name, looks, qty }: Item) {
-  const counts = Array.from({ length: qty }, (_, i) => [String(i + 1), String(i + 1)]);
+const fullName = ({ name, looks }: Item) => name + (looks && ` (${looks})`);
+const CANT_TELL = { cant_tell: "Hidden or blurred" };
+
+/** "Servings" matters: without it the AI counts single fries, and one box of fries looks like two. */
+function itemQuestion(item: Item) {
+  const counts = Array.from({ length: item.qty }, (_, i) => [i + 1, i ? `${i + 1} separate servings` : "One serving, even if it has many pieces"]);
   return {
     type: "choice",
-    instructions: `How many can be seen on the table, in a hand or in an open bag: ${name}${looks && ` (${looks})`}?`,
-    criteria: { "0": "None", ...Object.fromEntries(counts), more: `More than ${qty}`, cant_tell: "Hidden or blurred" },
+    instructions: `How many separate servings of this can be seen on the table, in a hand or in an open bag: ${fullName(item)}?`,
+    criteria: { "0": "None", ...Object.fromEntries(counts), more: `More than ${item.qty}`, ...CANT_TELL },
   };
 }
+
+/** The AI can't give exact positions, but it knows in which ninth of the picture something is. */
+const CELLS = ["top", "middle", "bottom"].flatMap((row, y) =>
+  ["left", "center", "right"].map((column, x) => ({ name: `${row} ${column}`, x: (x + 0.5) / 3, y: (y + 0.5) / 3 })),
+);
+
+const placeQuestion = (item: Item) => ({
+  type: "choice",
+  instructions: `Where on the table, in a hand or in an open bag is this: ${fullName(item)}?`,
+  criteria: { ...Object.fromEntries(CELLS.map((cell) => [cell.name, ""])), none: "It isn't there", ...CANT_TELL },
+});
 
 const packageQuestion = {
   type: "choice",
@@ -74,18 +89,26 @@ function problemOf(status: number, message: string): Problem {
   return "ai";
 }
 
-/** Asks about one JPEG picture. An answer that is missing or broken counts as "can't tell". */
-export async function lookAt(key: string | undefined, picture: ArrayBuffer, items: Item[], resolution = RESOLUTION): Promise<Look> {
+/**
+ * Asks about one JPEG picture. An answer that is missing or broken counts as "can't tell".
+ * The place costs extra tokens, so it's only asked for the items in `find`.
+ */
+export async function lookAt(key: string | undefined, picture: ArrayBuffer, items: Item[], find: number[] = [], resolution = RESOLUTION): Promise<Look> {
   const answers = await ask(
     key,
     [{ type: "image", mime_type: "image/jpeg", data: Buffer.from(picture).toString("base64"), resolution }],
-    { package: packageQuestion, ...Object.fromEntries(items.map((item, i) => [`item_${i}`, itemQuestion(item)])) },
+    {
+      package: packageQuestion,
+      ...Object.fromEntries(items.map((item, i) => [`item_${i}`, itemQuestion(item)])),
+      ...Object.fromEntries(find.map((i) => [`where_${i}`, placeQuestion(items[i]!)])),
+    },
   );
   const chances = (key: string) => Answer.safeParse(answers[key]).data?.probabilities ?? {};
   const pack = chances("package");
 
   return {
     seen: items.map(({ qty }, i) => atLeast(chances(`item_${i}`), qty)),
+    at: items.map((_, i) => middle(chances(`where_${i}`))),
     open: pack.open ?? 0,
     closed: pack.closed ?? 0,
   };
@@ -97,10 +120,24 @@ function atLeast(chances: Record<string, number>, qty: number): number[] {
   let sum = chances.more ?? 0;
   for (let n = qty; n > 0; n--) {
     sum += chances[n] ?? 0;
-    result.unshift(Math.round(sum * 1000) / 1000);
+    result.unshift(round(sum));
   }
   return result;
 }
+
+/** The middle of all cells, weighted by their chances. So an item between two cells gets a place between them. */
+function middle(chances: Record<string, number>): Place | null {
+  let [sum, x, y] = [0, 0, 0];
+  for (const cell of CELLS) {
+    const chance = chances[cell.name] ?? 0;
+    sum += chance;
+    x += chance * cell.x;
+    y += chance * cell.y;
+  }
+  return sum >= 0.5 ? [round(x / sum), round(y / sum)] : null;
+}
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
 
 /** The smallest possible question, to see if the key and the location work. */
 export const ping = (key: string | undefined) =>

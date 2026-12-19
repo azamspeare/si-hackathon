@@ -12,14 +12,16 @@ export function allowSound() {
 }
 
 type Note = [frequency: number, start: number, length: number];
-const sounds: Record<Result, { wave: OscillatorType; volume: number; notes: Note[]; vibrate: number[] }> = {
+/** "seen" is a short click for each tick, so nobody has to look at the phone while packing. */
+const sounds: Record<Result | "seen", { wave: OscillatorType; volume: number; notes: Note[]; vibrate: number[] }> = {
+  seen: { wave: "sine", volume: 0.35, notes: [[880, 0, 0.07], [1319, 0.07, 0.1]], vibrate: [30] },
   good: { wave: "triangle", volume: 0.6, notes: [[523, 0, 0.14], [659, 0.13, 0.14], [784, 0.26, 0.4]], vibrate: [80] },
   missing: { wave: "square", volume: 0.5, notes: [[440, 0, 0.22], [330, 0.26, 0.22], [440, 0.52, 0.22], [330, 0.78, 0.4]], vibrate: [300, 100, 300, 100, 300] },
   check: { wave: "triangle", volume: 0.6, notes: [[587, 0, 0.2]], vibrate: [150] },
   unseen: { wave: "triangle", volume: 0.5, notes: [[294, 0, 0.25]], vibrate: [150] },
 };
 
-export function play(result: Result) {
+export function play(result: Result | "seen") {
   const { wave, volume, notes, vibrate } = sounds[result];
   navigator.vibrate?.(vibrate);
   if (!audio) return;

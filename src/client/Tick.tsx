@@ -1,7 +1,7 @@
-/** A box like on a paper list. The tick draws itself when the item is seen. */
-export const Tick = ({ on }: { on: boolean }) => (
-  <svg className={on ? "tick on" : "tick"} viewBox="0 0 32 32" aria-hidden="true">
-    <rect x="2" y="2" width="28" height="28" rx="6" />
-    <path d="M8 17l6 6 11-14" pathLength="1" />
+/** A dashed circle that turns while the item is being checked, and becomes a tick when it was seen. */
+export const Tick = ({ state = "" }: { state?: "" | "checking" | "on" }) => (
+  <svg className={`tick ${state}`} viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="10" />
+    <path d="M7 12.5l3.5 3.5L17 8.5" pathLength="1" />
   </svg>
 );
