@@ -23,10 +23,11 @@ It's a website, opened on a phone. Three screens, nothing else.
 
 ### 2. Camera
 
-- The live picture from the back camera fills the screen.
-- The order list lies on top of the picture, at the bottom. Each item gets a tick by itself when the app has seen it, with a count like "1 of 2".
-- A hint says what to do now: show the open package, then pack and close it.
-- A small sign shows that it's working: "Watching". If the internet or the AI stops, it says "Not watching" and why.
+- The live picture from the back camera gets all the space the list doesn't need, more than half of the phone. Nothing covers it, and the AI gets exactly the part the person sees.
+- Below it is a card with the order in two columns: a sign, a count like "2/4" and a progress bar. Each item gets a tick by itself when the app has seen it.
+- When the AI sees something new, the item's circle turns and the sign says "Checking". When it's sure, the item turns green with a short click, and corners with the item's name appear around it on the picture.
+- A hint on the picture says what to do now: show the open package, pack the order, then "All here. Close the package".
+- The sign shows that it's working: "Watching". If the internet or the AI stops, it says "Not watching", and the hint says why.
 - Tapping an item ticks it by hand, for things a camera can't see. Tapping again removes the tick.
 - **When the package is closed, the check ends by itself** and the result appears. Nobody has to touch the phone.
 - One big button: **Close camera**. It's the backup, for when the app doesn't notice that the package is closed.
@@ -64,9 +65,11 @@ Put all texts in one file, so A'zam can correct them. A small language switch is
 
 It should feel like video, but the phone sends single pictures. The AI service answers one picture at a time and remembers nothing, so our code does the remembering.
 
-- While the camera is open, send about 2 pictures per second. Only one request runs at a time. When an answer arrives, send a new picture, never an old one.
-- The phone is held in a hand, so some pictures are blurred. From the last half second, choose the sharpest frame and send that one.
-- Make the picture 768 px on the longest side, as JPEG, before sending.
+- Send pictures when they matter: every 0.35 seconds while something changes or waits for proof, and every 2 seconds while nothing does. Two requests may overlap, so the second picture is on its way before the first answer is back. An older answer that comes last is ignored.
+- The phone compares the picture with the last two it sent, in 12 x 12 parts. A small shake changes every part a little, a new thing changes one part a lot.
+- The phone is held in a hand, so some pictures are blurred. Of the frames since the last picture, send the sharpest one. A frame with something new always wins.
+- Cut the picture to what the person sees, 512 px on the longest side, as JPEG. In our photo test 512 px saw food as well as 768 px, and the answer came 0.3 seconds earlier.
+- The phone counts tokens itself and keeps a reserve for moments that wait for proof, so a free key is never used up before the package closes. `TOKENS_PER_MINUTE` in `src/client/watch.ts` is the only number to change after turning on billing.
 - Use `facingMode: "environment"` and `playsinline` for the video, or the iPhone opens its own player. Keep the screen on with Wake Lock.
 - The tap on **Open camera** allows the sound on iPhone, because the check usually ends without a tap. Vibrate only on Android, because websites can't vibrate an iPhone.
 - Stop the camera completely when it closes, so the camera light goes off.
@@ -76,9 +79,9 @@ It should feel like video, but the phone sends single pictures. The AI service a
 **The AI only says what it sees in one picture. Our code decides the result.** Put this in one small function with tests.
 
 1. For each item, the AI gives a probability for each count: 0, 1, 2, more, or can't tell. Our code adds them up to "at least 1", "at least 2" and so on. If the AI is 45% sure of one burger and 45% sure of two, it's 90% sure there is at least one.
-2. "At least this many" is accepted when its probability is 0.8 or more in 3 of any 4 pictures in a row. With 2 of 3, an AI that is wrong in 3% of pictures would give a false tick in about 1 of 5 one-minute orders. With 3 of 4 it's about 1 in 100.
+2. "At least this many" is accepted when its probability is 0.8 or more in 3 of any 4 pictures in a row. With 2 of 3, an AI that is wrong in 3% of pictures would give a false tick in about 1 of 5 one-minute orders. With 3 of 4 it's about 1 in 100. There is also a fast way for food: 0.95 or more in 2 pictures in a row. In our photo test the AI was never that sure about food that wasn't there (0 of 426).
 3. For each item, remember the highest accepted count. Things disappear into the package, so a later picture without the item changes nothing. Never add counts from different pictures together, because the same burger would be counted twice.
-4. In every picture the AI also says if the package is open or closed. The same 3 of 4 rule applies. A closed package ends the check only if it was seen open first, after the camera was opened.
+4. In every picture the AI also says if the package is open or closed. The same 3 of 4 rule applies, without the fast way, because a hand that folds the bag can look like a closed bag. A closed package ends the check only if it was seen open first, after the camera was opened.
 5. **Seen isn't packed.** A closed package hides what is inside, so an ordered item that can still be seen at the end is outside. This needs no extra question to the AI.
 6. When the check ends, the first line that fits decides:
    - Ticked by hand: **packed**. Tick removed by hand: **missing**.
@@ -96,7 +99,7 @@ The numbers are only a start. They are in `RULES` in `src/shared/decide.ts`. Set
 
 **Known limits. Say them openly to mentors:**
 
-- Every item must be in view for about 1.5 seconds before it goes into the package. The camera can't see inside a closed package.
+- Every item must be in view for about 1.5 seconds before it goes into the package. With a free key it can take longer when things move all the time. The camera can't see inside a closed package.
 - If someone shows an item and then hides it away from the table, the app thinks it was packed.
 - A package that looks the same open and closed is hard to read. Then use the button.
 - It can't recognise what's inside a closed box. It needs to see the food, or a box that looks different.
@@ -118,13 +121,13 @@ Put the call in `src/worker/ai.ts`. The key is the secret `GEMINI_API_KEY`, sent
   "questions": {
     "item_1": {
       "type": "choice",
-      "instructions": "Someone is packing a food order. How many of this item can be seen in the picture, on the table, in a hand or in the open bag: sauce (small plastic cup with white sauce)?",
+      "instructions": "How many separate servings of this can be seen on the table, in a hand or in an open bag: sauce (small plastic cup with white sauce)?",
       "criteria": {
-        "0": "None can be seen, and the view is clear",
-        "1": "Exactly one",
-        "2": "Exactly two",
-        "more": "Three or more",
-        "cant_tell": "Something could be hiding it, or the picture is blurred"
+        "0": "None",
+        "1": "One serving, even if it has many pieces",
+        "2": "2 separate servings",
+        "more": "More than 2",
+        "cant_tell": "Hidden or blurred"
       }
     }
   }
@@ -149,9 +152,11 @@ The answer:
 - One question for each item in the order. The options go from 0 to the ordered number, plus `more` and `cant_tell`.
 - The model never sees our keys like `item_1`, so each question must be complete by itself, with the name and what it looks like.
 - `more` means more than ordered, and counts as enough.
+- The word "servings" matters. Without it the AI counted single fries, and 15 of 45 single portions looked like two. With it, 2 of 45.
 - One question about the package: open, closed, not in the picture, or can't tell.
+- The AI can't give exact positions. For an item that was just seen, one more question asks in which ninth of the picture it is. The chances of all nine give a place that is off by about 9% of the picture. It's only for the label, never for the result.
 - Check every answer before using it. A missing answer for an item means `cant_tell`.
-- If Google says we send too much (error 429), wait twice as long after each refusal, up to 4 seconds. If it continues, show "Not watching" with the reason. **Use a paid key for the demo.** A free key allows 200 requests and 50,000 tokens a minute. One picture with 4 items is about 736 tokens (measured), so a free key allows about 67 pictures a minute, for all phones together. With a paid key this costs about 1 cent for a one-minute order ($0.10 per million tokens).
+- If Google says we send too much (error 429), wait twice as long after each refusal, up to 4 seconds. If it continues, show "Not watching" with the reason. **Use a paid key for the demo.** A free key allows 200 requests and 50,000 tokens a minute. One picture with 4 items is about 785 tokens (measured), so a free key allows about 60 pictures a minute, for all phones together. With a paid key at full speed this costs about 1.5 cents for a one-minute order ($0.10 per million tokens).
 - Never send the key to the browser, and never print it in logs.
 
 The format comes from https://aistudio.google.com/docs/decisions-api. This API is new, so read that page before writing the call. Don't guess, and don't use memory for it.
@@ -216,7 +221,9 @@ Test the camera on the live link with a real phone, not only on the laptop.
 ## Look
 
 - Made for one phone held upright in one hand. All buttons are at the bottom, at least 56 px high.
-- Red `#C22438`, green `#14714A`, amber `#8F5400`, text `#1C2333`, background `#E4EAF1`, paper `#FFFFFF`.
+- The camera screen follows the same pattern as Aldente Verify: a card with the order, a sign, corners and a name on the food. Only the pattern: the code, colours, texts and pictures are our own.
+- It must fit the space that Safari leaves on an iPhone (390 x 664), on a small iPhone (375 x 548), and on a phone on its side.
+- Red `#C22438`, green `#14714A`, amber `#8F5400`, blue for "Checking" `#2C4FC4`, text `#1C2333`, background `#E4EAF1`, paper `#FFFFFF`.
 - The order looks like a paper receipt. The result screen is one solid colour with very large text.
 - Always use words together with colour, because some people can't tell red from green.
 - Font: Golos Text (`npm i @fontsource-variable/golos-text`). It supports Cyrillic. Check that Uzbek letters like oʻ and gʻ look right.
