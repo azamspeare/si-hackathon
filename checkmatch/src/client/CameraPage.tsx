@@ -42,6 +42,7 @@ function Watching({ t, room, onClose }: { t: Texts; room: string; onClose(): voi
   const [problem, setProblem] = useState<Problem | null>(null);
   const [recent, setRecent] = useState<Look[]>([]);
   const [found, setFound] = useState(NO_BOXES);
+  const [shift, setShift] = useState({ x: 0, y: 0 });
 
   useEffect(() => {
     let closed = false;
@@ -82,6 +83,7 @@ function Watching({ t, room, onClose }: { t: Texts; room: string; onClose(): voi
             setFound(next);
             sendBoxes();
           },
+          moved: setShift,
           problem: setProblem,
         });
       } catch (error) {
@@ -122,7 +124,7 @@ function Watching({ t, room, onClose }: { t: Texts; room: string; onClose(): voi
     <main className={`camera ${status === "open" && !isGood ? "bad" : ""}`}>
       <div className="view">
         <video ref={video} muted playsInline />
-        <Boxes t={t} boxes={found.boxes} />
+        <Boxes t={t} boxes={found.boxes} shift={shift} />
       </div>
       <section className="card">
         <p className="state" role="status">

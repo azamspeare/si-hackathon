@@ -23,10 +23,20 @@ export class AiError extends Error {
 /** The model never sees our keys like p_0, so each question must be complete by itself. Every word costs tokens. */
 const NUMBERS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
 
+/**
+ * Also for the boxes. With "a shop counter seen from above" the AI was only 74 % sure about two empty bottles on a dark
+ * table, seen from the front. With these words it's 99 % sure, and on our 30 photos from above it counts as well as before.
+ */
+export const SCENE = {
+  products: "separate products, like bottles, cans, packs and boxes",
+  place: "on the table or shop counter in this picture",
+  hints: "The picture can be dark, and a bottle can be empty or see-through.",
+  others: "hands, phones, money, cards, receipts or shopping bags",
+};
+
 const totalQuestion = {
   type: "choice",
-  instructions:
-    "This is a shop counter seen from above. How many separate products for sale are on the counter? Don't count hands, phones, money, cards, receipts or shopping bags.",
+  instructions: `How many ${SCENE.products}, are ${SCENE.place}? ${SCENE.hints} Don't count ${SCENE.others}. Don't count things in the background.`,
   criteria: {
     "0": "No products",
     ...Object.fromEntries(NUMBERS.map((word, i) => [i + 1, `Exactly ${word}`])),

@@ -1,11 +1,11 @@
 import { Buffer } from "node:buffer";
 import { z } from "zod";
 import type { Box, ProductInfo } from "../shared/api.ts";
-import { AiError, askGoogle } from "./ai.ts";
+import { AiError, askGoogle, SCENE } from "./ai.ts";
 
 /**
  * Where is each product? Gemini Decision 2 can only choose between answers, so a normal Gemini model draws the boxes.
- * On 30 photos it found 193 of 195 products, with no box too many, and 188 names were right. The second one is the backup.
+ * On 30 photos it found 194 of 195 products, with no box too many, and 186 names were right. The second one is the backup.
  */
 const MODELS = { first: "gemini-3.5-flash-lite", backup: "gemini-3.1-flash-lite" };
 const TIMEOUT_MS = 5000;
@@ -20,7 +20,7 @@ const schema = {
   },
 };
 
-const instructions = (products: ProductInfo[]) => `This is a shop counter seen from above. Find every separate product for sale on it, each one exactly once. Don't include hands, phones, money, cards, receipts or shopping bags.
+const instructions = (products: ProductInfo[]) => `Find all ${SCENE.products}, ${SCENE.place}, each one exactly once. ${SCENE.hints} Don't include ${SCENE.others}, or things in the background.
 product is the number of the product in this list, or 0 if it isn't in the list:
 ${products.map(({ name, looks }, i) => `${i + 1}. ${name}${looks && ` (${looks})`}`).join("\n")}
 box_2d is [ymin, xmin, ymax, xmax], normalized to 0-1000, tight around the product.`;

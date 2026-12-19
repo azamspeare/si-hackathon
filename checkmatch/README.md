@@ -70,12 +70,12 @@ The wrong "two" is mostly one product that lies once on its front and once on it
 
 | What draws the frames | Found | Too many | Right name | Time, middle |
 |---|---|---|---|---|
-| **Gemini 3.5 Flash-Lite (the app)** | **193** | **0** | **188** | 2.9 s |
+| **Gemini 3.5 Flash-Lite (the app)** | **194** | **0** | **186** | 2.9 s |
 | Gemini 3.1 Flash-Lite (the backup) | 194 | 0 | 186 | 2.5 s |
 | OWLv2 on the device, 163 MB | 171 | 9 | not measured | not measured |
 | D-FINE small on the device, 42 MB | 120 | 15 | has no names | not measured |
 
-In the app the frames came 1.6 to 3.4 seconds after the products were put down. They stay while a hand shakes a little (0.8 % of the picture), but not with 1.6 % or more. So put the phone on a stand.
+In the app the frames came 1.6 to 3.4 seconds after the products were put down. When the phone shakes in a hand, the frames follow the products. In a test with up to 4 % of the picture to each side they never disappeared, and were 1 to 4 px from the right place. A stand is still better, because the pictures are sharper.
 
 **Whole sales in the real app with the real AI: 8 photos, 3 sales with each**
 
@@ -86,6 +86,7 @@ In the app the frames came 1.6 to 3.4 seconds after the products were put down. 
 | One product entered too often | 5 red | 3 without a warning before **Pay** | 0 | 2.9 s after the click | 3.9 s |
 
 - It was never green for a sale with a difference, and never red for an honest sale.
+- These 24 sales were before the new words of the total question. After that we only tried one sale of each kind again, with a shaking phone. All 3 were right, 0.9 to 1.2 s after the click.
 - Our goal is a warning in under 3 seconds. The second kind of mistake sometimes takes longer, because it waits for a fresh picture.
 - With one reference photo of each product, 4 of 6 photos were completely right instead of 1 of 6. But the total was right in 5 instead of 6, and an answer took 1.6 s instead of 0.8 s. The app doesn't use them yet. Decide with `npm run test:ai -- --compare` and our own products.
 - With 8 products the AI couldn't decide between 7 and 8. So the demo should have 4 to 6 products with space between them.
@@ -103,6 +104,8 @@ In the app the frames came 1.6 to 3.4 seconds after the products were put down. 
 
 **Camera**
 
+- The question about the total has other words than in PRODUCT.md. With "a shop counter seen from above" the AI was only 47 to 84 % sure about two empty bottles on a dark table, seen from the front. With the new words it's 99 % sure. On the 30 photos from above both were right and sure 29 times, and never sure about a wrong number.
+- When the AI isn't sure, the phone sends 3 more pictures of the same scene and then one every 2 seconds. Before, it used up the free limit, and the next change had to wait for 5 seconds.
 - Pictures are 512 px, not 1024. On 30 photos they were counted equally well, and the answer came faster.
 - Up to 3 pictures are on the way together, because a steady count needs 3. While nothing changes there is one every 2 seconds, and while a hand moves the phone waits.
 - The phone says "alive" every second. If that stops for 3 seconds, the laptop says "The camera isn't connected". Waiting for an answer of the AI would be wrong, because it sometimes takes longer than 3 seconds.
@@ -113,7 +116,7 @@ In the app the frames came 1.6 to 3.4 seconds after the products were put down. 
 - PRODUCT.md only has Gemini Decision 2, but that one can't say where something is. So a second Gemini model draws the frames. It has its own limit, and a backup model when it's busy.
 - The count and the warnings never use the frames. So a frame can have a wrong name while the count is right, and the other way round.
 - Google keeps pictures for this model by default. The app always sends `store: false`, and a test checks it.
-- The frames and their picture come to the laptop together, and they disappear as soon as something moves. So they are never around the wrong thing.
+- The frames and their picture come to the laptop together. They follow a moving phone, and disappear as soon as something in the scene changes. So they are never around the wrong thing. `src/client/scene.ts` does that on the phone, without any AI.
 - If Google has no time, there are no frames for a while, and no error message.
 
 **Other**

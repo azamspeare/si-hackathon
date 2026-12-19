@@ -1,10 +1,11 @@
 import type { Box } from "../shared/api.ts";
 import { findBoxes } from "./api.ts";
-import { isDifferent } from "./scene.ts";
+import { follow, type Scene, type Shift } from "./scene.ts";
 
 /**
  * Finds out where each product lies. This is only for the eye: the count and the warnings never use it, and it has no
- * error message. Boxes belong to one scene, so they disappear as soon as something moves, and come back when it's still.
+ * error message. Boxes belong to one scene. When the phone moves a little, they follow it. When something in the scene
+ * changes, they disappear, and they come back when everything is still again.
  */
 
 /** An answer takes 1 to 4 seconds. Something new may be asked before the last answer is here. */
@@ -21,11 +22,24 @@ export interface Boxes {
 }
 export const NO_BOXES: Boxes = { boxes: [], image: null };
 
-export function boxFinder(room: string, show: (found: Boxes) => void) {
-  let latest: number[] = [];
-  /** The scenes of the boxes on the screen, and of the newest question. */
-  let shown: { scene: number[]; n: number } | null = null;
-  let asked: number[] | null = null;
+/** A sharp picture for the AI, and the same moment as a small scene. */
+export interface Picture {
+  image: string;
+  scene: Scene;
+}
+
+interface Events {
+  boxes(found: Boxes): void;
+  /** The boxes must move by this part of the picture, to the right and down. */
+  moved(by: Shift): void;
+}
+
+export function boxFinder(room: string, on: Events) {
+  /** The newest answer. It stays when its scene is gone for a moment, for example behind a hand. */
+  let found: (Picture & { boxes: Box[]; shift: Shift; number: number }) | null = null;
+  let isShown = false;
+  let asked: { scene: Scene; shift: Shift } | null = null;
+  let number = 0;
   let onTheWay = 0;
   let askedAt = Number.NEGATIVE_INFINITY;
   let pause = 0;
@@ -33,44 +47,65 @@ export function boxFinder(room: string, show: (found: Boxes) => void) {
   let doubted: number | null = null;
   let finished = false;
 
-  function clear() {
-    if (shown) show(NO_BOXES);
-    shown = null;
-    doubted = null;
+  function hide() {
+    if (isShown) on.boxes(NO_BOXES);
+    isShown = false;
   }
 
-  async function ask(scene: number[], image: string) {
-    asked = scene;
+  function clear() {
+    hide();
+    found = null;
+  }
+
+  /** Puts the boxes of the newest answer where their products are now. */
+  function place(now: Scene, moving: boolean) {
+    if (!found) return;
+    const shift = follow(now, found.scene, found.shift);
+    if (!shift) return hide();
+    if (!isShown && moving) return;
+    if (!isShown) on.boxes({ boxes: found.boxes, image: found.image });
+    if (!isShown || shift.x !== found.shift.x || shift.y !== found.shift.y) on.moved({ x: shift.x / now.width, y: shift.y / now.height });
+    found.shift = shift;
+    isShown = true;
+  }
+
+  async function ask({ image, scene }: Picture) {
+    const question = { scene, shift: { x: 0, y: 0 } };
+    const mine = ++number;
+    asked = question;
     askedAt = performance.now();
     onTheWay++;
     try {
       const boxes = await findBoxes(room, image);
       pause = 0;
-      if (finished || isDifferent(latest, scene)) return;
-      shown = { scene, n: boxes.length };
-      show({ boxes, image });
+      // With two on the way, an older answer can come last.
+      if (finished || (found && found.number > mine)) return;
+      hide();
+      found = { image, scene, boxes, shift: question.shift, number: mine };
     } catch {
       pause = Math.min(Math.max(pause * 2, PAUSE_MS), LONGEST_PAUSE_MS);
     } finally {
       onTheWay--;
-      if (asked === scene) asked = null;
+      if (asked === question) asked = null;
     }
   }
 
   return {
     /** Call this for every new frame. `total` is the steady count, or null. `picture` gives the newest sharp picture. */
-    update(scene: number[], moving: boolean, total: number | null, picture: () => string | null) {
-      latest = scene;
-      if (shown && isDifferent(scene, shown.scene)) clear();
+    update(now: Scene, moving: boolean, total: number | null, picture: () => Picture | null) {
+      place(now, moving);
+      // Also follow the scene of the question, so its answer comes to the right place.
+      const shift = asked && follow(now, asked.scene, asked.shift);
+      if (asked && shift) asked.shift = shift;
+
       // Maybe a small product came without a visible change, or a box is missing. Look again, but only once.
-      const isDoubtful = shown !== null && total !== null && total !== shown.n && total !== doubted;
-      const isAsked = asked !== null && !isDifferent(scene, asked);
-      if (moving || isAsked || (shown && !isDoubtful)) return;
+      const isDoubtful = isShown && total !== null && total !== found?.boxes.length && total !== doubted;
+      if (moving || shift || (isShown && !isDoubtful)) return;
       if (onTheWay >= AT_ONCE || performance.now() - askedAt < Math.max(GAP_MS, pause)) return;
-      const image = picture();
-      if (!image) return;
-      if (isDoubtful) doubted = total;
-      void ask(scene, image);
+      const sharp = picture();
+      if (!sharp) return;
+      doubted = isDoubtful ? total : null;
+      void ask(sharp);
     },
     clear,
     stop() {

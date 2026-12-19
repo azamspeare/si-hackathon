@@ -1,8 +1,8 @@
 import type { Problem } from "../shared/api.ts";
 import { isSteady, type Look, RULES, remember, steady } from "../shared/count.ts";
 import { sendFrame, WatchError } from "./api.ts";
-import { type Boxes, boxFinder } from "./boxes.ts";
-import { isDifferent, measure } from "./scene.ts";
+import { type Boxes, boxFinder, type Picture } from "./boxes.ts";
+import { isSame, measure, type Scene, type Shift } from "./scene.ts";
 
 /**
  * Sends pictures to the AI: at once when the register asks, fast while something changes, slowly while nothing does.
@@ -55,6 +55,8 @@ interface Events {
   look(look: Look): void;
   /** Where the products lie now. */
   boxes(found: Boxes): void;
+  /** The phone moved, so the boxes must move by this part of the picture. */
+  moved(by: Shift): void;
   /** null means that watching works again. */
   problem(problem: Problem | null): void;
 }
@@ -72,11 +74,13 @@ export async function openCamera(video: HTMLVideoElement): Promise<MediaStream> 
 /** Starts watching. The returned function stops it. */
 export function watch(video: HTMLVideoElement, track: MediaStreamTrack, room: string, on: Events) {
   const camera = sharpest(video);
-  const finder = boxFinder(room, on.boxes);
+  const finder = boxFinder(room, on);
   let recent: Look[] = [];
   let check = -1;
   /** How many pictures were sent for the newest question. */
   let asked = 0;
+  /** How many more pictures of the same scene were sent, because the AI wasn't sure. */
+  let again = 0;
   let finished = false;
   let onTheWay = 0;
   let pause = 0;
@@ -130,9 +134,12 @@ export function watch(video: HTMLVideoElement, track: MediaStreamTrack, room: st
       camera.forget();
     }
 
-    const { changed, moving, cells } = camera.sample();
-    if (cells.length) finder.update(cells, moving, steady(recent, (look) => look.total), camera.picture);
-    const reason: Reason = asked < RULES.times ? "asked" : changed || !isSteady(recent) ? "changed" : "calm";
+    const { changed, moving, scene } = camera.sample();
+    if (scene) finder.update(scene, moving, steady(recent, (look) => look.total), camera.picture);
+    if (changed) again = 0;
+    // When the AI still isn't sure after that, more pictures of the same scene don't help. Save them for the next change.
+    const isWorthIt = changed || (!isSteady(recent) && again < RULES.times);
+    const reason: Reason = asked < RULES.times ? "asked" : isWorthIt ? "changed" : "calm";
     const isFirst = asked === 0 && !pause;
     const rest = pause || (reason === "calm" ? SLOW_MS : reason === "changed" && moving ? MOVING_MS : FAST_MS);
     if (!isFirst && (performance.now() - sentAt < rest || onTheWay >= (pause ? 1 : AT_ONCE))) return;
@@ -148,6 +155,7 @@ export function watch(video: HTMLVideoElement, track: MediaStreamTrack, room: st
     sentAt = performance.now();
     budget -= cost;
     asked++;
+    if (!changed) again++;
     onTheWay++;
     Promise.race([send(blob, check), sleep(TOO_LONG_MS)]).then(() => onTheWay--);
   }, SAMPLE_MS);
@@ -167,10 +175,10 @@ function sharpest(video: HTMLVideoElement) {
   const smallContext = small.getContext("2d", { willReadFrequently: true })!;
   let score = -1;
   let keptAt = 0;
-  let kept: number[] = [];
-  let samples: number[][] = [];
+  let kept: Scene | null = null;
+  let samples: Scene[] = [];
   /** The last pictures that were sent. One picture proves nothing, so a new scene is sent 3 times without waiting. */
-  let sent: number[][] = Array.from({ length: RULES.times }, () => []);
+  let sent: (Scene | null)[] = Array.from({ length: RULES.times }, () => null);
 
   function copy(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, longest: number) {
     const [x, y, width, height] = visiblePart(video);
@@ -182,25 +190,27 @@ function sharpest(video: HTMLVideoElement) {
   }
 
   /** null until there is a new frame. After the page was in the background, the last one is old. */
-  function picture(): string | null {
-    if (score < 0 || performance.now() - keptAt > 2 * FAST_MS) return null;
-    return best.toDataURL("image/jpeg", JPEG_QUALITY).split(",")[1] ?? null;
+  function picture(): Picture | null {
+    if (!kept || score < 0 || performance.now() - keptAt > 2 * FAST_MS) return null;
+    const image = best.toDataURL("image/jpeg", JPEG_QUALITY).split(",")[1];
+    return image ? { image, scene: kept } : null;
   }
 
   return {
     /** Looks at the video now. `changed` means that this wasn't sent 3 times yet. */
-    sample(): { changed: boolean; moving: boolean; cells: number[] } {
-      if (!video.videoWidth || !video.clientWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return { changed: false, moving: false, cells: [] };
+    sample(): { changed: boolean; moving: boolean; scene: Scene | null } {
+      if (!video.videoWidth || !video.clientWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return { changed: false, moving: false, scene: null };
       copy(small, smallContext, 160);
-      const { sharpness, cells } = measure(smallContext.getImageData(0, 0, small.width, small.height));
-      if (sharpness > score || performance.now() - keptAt > FAST_MS || isDifferent(cells, kept)) {
+      const { sharpness, scene } = measure(smallContext.getImageData(0, 0, small.width, small.height));
+      if (sharpness > score || performance.now() - keptAt > FAST_MS || !isSame(scene, kept)) {
         copy(best, bestContext, LONGEST_SIDE);
         score = sharpness;
-        kept = cells;
+        kept = scene;
         keptAt = performance.now();
       }
-      samples = [...samples.slice(-STILL_SAMPLES), cells];
-      return { changed: sent.some((before) => isDifferent(cells, before)), moving: samples.some((before) => isDifferent(cells, before)), cells };
+      const moving = samples.some((before) => !isSame(scene, before));
+      samples = [...samples.slice(1 - STILL_SAMPLES), scene];
+      return { changed: sent.some((before) => !isSame(scene, before)), moving, scene };
     },
     /** The next picture must be a new one. */
     forget() {
@@ -209,11 +219,11 @@ function sharpest(video: HTMLVideoElement) {
     },
     /** The sharpest new picture in base64, for the count. The next one will be another one. */
     take(): string | null {
-      const image = picture();
-      if (!image) return null;
+      const next = picture();
+      if (!next) return null;
       score = -1;
-      sent = [...sent.slice(1), kept];
-      return image;
+      sent = [...sent.slice(1), next.scene];
+      return next.image;
     },
     picture,
   };
