@@ -32,6 +32,14 @@ The first time online: `npm run db:remote`, `npm run deploy`, `npx wrangler secr
 | `/test` | Test mode: is the count right? |
 | `/stats` | The totals. Open the site once with `?team=1` on our laptop, so our own sales don't count |
 
+## One sale
+
+1. The customer puts the products down. The camera counts them, and the laptop says "Counted: 4. Now enter the products".
+2. The cashier enters them. Nothing is said about the register yet.
+3. **Pay** takes a fresh picture and compares. Green: everything matches. Red: not entered, or entered too often.
+
+For the third demo step, enter all products and then one of them again. If the cashier enters Cola twice **instead of** Tea, the total is right, so the warning is only amber.
+
 ## Where things are
 
 | File | Job |
@@ -83,11 +91,11 @@ In the app the frames came 1.6 to 3.4 seconds after the products were put down. 
 |---|---|---|---|---|---|
 | Honest | 5 green | 3 amber | 0 | 1.4 s after **Pay** | 2.1 s |
 | One product skipped | 5 red | 3 amber | 0 | 1.6 s after **Pay** | 3.0 s |
-| One product entered too often | 5 red | 3 without a warning before **Pay** | 0 | 2.9 s after the click | 3.9 s |
+| One product entered too often | 5 red | 3 without a warning | 0 | 2.9 s after the click | 3.9 s |
 
 - It was never green for a sale with a difference, and never red for an honest sale.
-- These 24 sales were before the new words of the total question. After that we only tried one sale of each kind again, with a shaking phone. All 3 were right, 0.9 to 1.2 s after the click.
-- Our goal is a warning in under 3 seconds. The second kind of mistake sometimes takes longer, because it waits for a fresh picture.
+- These 24 sales were before the new words of the total question, and "entered too often" still came before **Pay**. With today's app we only tried one sale of each kind, with one photo and a shaking phone. All 3 were right, 0.8 to 1.3 s after **Pay**, and the count was ready 1.6 to 2.3 s after the products were put down.
+- Our goal is a warning in under 3 seconds. After 3 seconds without a clear picture the warning is amber.
 - With one reference photo of each product, 4 of 6 photos were completely right instead of 1 of 6. But the total was right in 5 instead of 6, and an answer took 1.6 s instead of 0.8 s. The app doesn't use them yet. Decide with `npm run test:ai -- --compare` and our own products.
 - With 8 products the AI couldn't decide between 7 and 8. So the demo should have 4 to 6 products with space between them.
 - A picture with 6 products costs about 2,050 tokens. A free key allows 50,000 a minute, so about 24 pictures.
@@ -100,7 +108,8 @@ In the app the frames came 1.6 to 3.4 seconds after the products were put down. 
 - **Pay** needs a picture that was taken after the click. The laptop sends a number to the phone, and the phone sends it back with every new picture. So no clocks have to agree.
 - If the total is right but one product looks like another, the warning is amber: "Check by hand: Tea or Water?". The AI can mix them up, and a mistake must not accuse an honest person.
 - If the entered products alone make up the total, the AI only imagined any other product, and it is ignored. The total was right much more often than the names.
-- Before the red warning while entering, the phone takes a fresh picture. Maybe the product was put down a moment ago.
+- PRODUCT.md warns before **Pay** when a product was entered too often. Now every warning comes after **Pay**: first the camera counts, then the cashier enters, then one comparison. The cashier can correct a wrong click in peace, and the payment still stops in time.
+- The products can be entered before the count is ready. So a slow AI never blocks the register.
 
 **Camera**
 

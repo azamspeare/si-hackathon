@@ -94,16 +94,18 @@ describe("the demo", () => {
     s.do({ type: "fix", notice: { type: "not_entered", id: "cola", n: 1, money: 12_000 } }).see(ALL);
     expect(s.sale).toMatchObject({ phase: { name: "paid", matched: true }, caught: "not_entered", answer: "fixed", moneySaved: 12_000 });
   });
-  test("3. the cola is entered twice: red before Pay, and one click fixes it", () => {
-    const s = ready().enter("cola", "cola");
-    expect(s.level).toBe("entering");
-    expect(s.see(ALL).level).toBe("red");
+  test("3. the cola is entered twice: red after Pay, and one click fixes it", () => {
+    const s = ready().enter("cola", "cola", "water", "chips", "tea").pay().see(ALL);
     const notice = { type: "over", id: "cola", inRegister: 2, onCounter: 1 } as const;
-    expect(s.notices).toEqual([notice]);
+    expect([s.level, s.notices]).toEqual(["red", [notice]]);
 
-    s.do({ type: "fix", notice });
-    expect(s.sale).toMatchObject({ phase: { name: "entering" }, cart: { cola: 1 }, caught: "over", answer: "fixed", moneySaved: 0 });
-    expect(s.enter("water", "chips", "tea").pay().see(ALL).sale.phase).toEqual({ name: "paid", matched: true });
+    s.do({ type: "fix", notice }).see(ALL);
+    expect(s.sale).toMatchObject({ phase: { name: "paid", matched: true }, cart: ALL, caught: "over", answer: "fixed", moneySaved: 0 });
+  });
+  test("nothing is said about the register before Pay", () => {
+    const s = ready();
+    for (const id of ["cola", "cola", "cola", "water"]) expect(s.enter(id).see(ALL, 5).level).toBe("entering");
+    expect(s.sale.caught).toBe(null);
   });
 });
 
@@ -117,7 +119,12 @@ describe("the number on the counter", () => {
     expect(shown(wavers)).toBe(0);
     wavers.see(ALL, 1, 8);
     expect(shown(wavers)).toBe(null);
-    expect(isUnclear(wavers.sale, products)).toBe(true);
+  });
+  test("new products are still being counted, but a picture that isn't clear is a problem", () => {
+    const s = shop().see({}, 3).see({ cola: 1 }).see({ cola: 1, water: 1 }).see(ALL);
+    expect([shown(s), isUnclear(s.sale)]).toEqual([null, false]);
+    expect(isUnclear(s.see(ALL, 1, null).sale)).toBe(true);
+    expect(isUnclear(shop().sale)).toBe(false);
   });
   test("doesn't flicker when a product is added or a hand passes", () => {
     const s = ready().see(ALL, 1, 5).see(ALL, 1, 5);
@@ -165,11 +172,14 @@ describe("never green for a sale with a difference", () => {
 
 describe("never blames an honest cashier", () => {
   test("a product is entered before the camera has seen it", () => {
-    const s = shop().see({ cola: 1 }, 3).enter("cola", "water").see({ cola: 1 }, 0).see({ cola: 1, water: 1 }, 3);
-    expect(s.level).toBe("entering");
-    expect(s.sale.caught).toBe(null);
+    const s = shop().see({ cola: 1 }, 3).enter("cola", "water").see({ cola: 1, water: 1 }, 3).pay().see({ cola: 1, water: 1 });
+    expect(s.sale).toMatchObject({ phase: { name: "paid", matched: true }, caught: null });
   });
-  test("a hand hides a product while entering", () => expect(ready().enter("cola", "water", "chips", "tea").see({ ...ALL, cola: 0 }, 5).level).toBe("entering"));
+  test("everything is entered before the first count", () => {
+    const s = shop().enter("cola", "water", "chips", "tea").pay().see(ALL, 2);
+    expect(s.level).toBe("checking");
+    expect(s.see(ALL).sale.phase).toEqual({ name: "paid", matched: true });
+  });
   test("a hand hides a product at Pay, and then it's back", () => {
     const s = ready().enter("cola", "water", "chips", "tea").pay().see({ ...ALL, cola: 0 }).see(ALL, 3);
     expect(s.sale.phase).toEqual({ name: "paid", matched: true });
@@ -178,10 +188,8 @@ describe("never blames an honest cashier", () => {
     const mixed = { cola: 1, water: 2, chips: 1 };
     const s = shop().see(mixed, 3).enter("cola", "water", "chips").pay().see(mixed, 1);
     expect(s.level).toBe("red");
-    const t = shop().see(mixed, 3).enter("cola", "water", "chips", "tea").do({ type: "keep" });
-    expect(t.see(mixed, 3).level).toBe("red");
-    expect(t.do({ type: "keep" }).pay().see(mixed).notices).toEqual([{ type: "mixed", entered: ["tea"], seen: ["water"] }]);
-    expect(t.level).toBe("amber");
+    const t = shop().see(mixed, 3).enter("cola", "water", "chips", "tea").pay().see(mixed);
+    expect([t.level, t.notices]).toEqual(["amber", [{ type: "mixed", entered: ["tea"], seen: ["water"] }]]);
   });
   test("the AI imagines a product that isn't there", () => {
     const s = shop().see({ cola: 1, water: 1, tea: 1 }, 3, 2).enter("cola", "water").pay().see({ cola: 1, water: 1, tea: 1 }, 1, 2);
@@ -192,16 +200,18 @@ describe("never blames an honest cashier", () => {
     expect(s.sale.phase).toEqual({ name: "paid", matched: true });
   });
   test("the AI doesn't recognise an entered product", () => {
-    const s = shop().see({ cola: 1 }, 3, 2).enter("cola", "water");
-    expect(isUnclear(s.sale, products)).toBe(true);
-    expect(s.see({ cola: 1 }, 3, 2).level).toBe("entering");
-    expect(s.pay().see({ cola: 1 }, 1, 2).notices).toEqual([{ type: "unsure" }]);
+    const s = shop().see({ cola: 1 }, 3, 2).enter("cola", "water").pay().see({ cola: 1 }, 1, 2);
+    expect([s.level, s.notices]).toEqual(["amber", [{ type: "unsure" }]]);
   });
-  test("'The register is right' closes the same warning for good", () => {
-    const s = ready().enter("cola", "cola").see(ALL).do({ type: "keep" });
-    expect(s.see(ALL, 5).level).toBe("entering");
-    expect(s.enter("water").see(ALL, 5).level).toBe("entering");
-    expect(s.enter("cola").see(ALL).level).toBe("red");
+  test("the cashier can correct the sale during a warning, and Pay checks again", () => {
+    const s = ready().enter("water", "chips", "tea").pay().see(ALL).enter("cola");
+    expect(s.level).toBe("entering");
+    expect(s.pay().see(ALL).sale.phase).toEqual({ name: "paid", matched: true });
+  });
+  test("removing the only product leaves nothing to check", () => {
+    const s = shop().see({}, 3).enter("cola").pay().see({});
+    expect(s.notices).toEqual([{ type: "over", id: "cola", inRegister: 1, onCounter: 0 }]);
+    expect(s.do({ type: "fix", notice: { type: "over", id: "cola", inRegister: 1, onCounter: 0 } }).sale).toMatchObject({ phase: { name: "entering" }, cart: {} });
   });
 });
 

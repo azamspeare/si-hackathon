@@ -27,13 +27,15 @@ export const RULES = {
 
 export const remember = (recent: Look[], look: Look): Look[] => [...recent, look].slice(-RULES.times);
 
+export const isSure = ({ n, chance }: Counted): boolean => n !== null && chance >= RULES.sure;
+
 /** The steady count in the last pictures, or null. */
 export function steady(recent: Look[], of: (look: Look) => Counted | undefined): number | null {
   if (recent.length < RULES.times) return null;
   const n = of(recent[0]!)?.n ?? null;
   return recent.every((look) => {
     const counted = of(look);
-    return counted !== undefined && counted.n === n && counted.chance >= RULES.sure;
+    return counted !== undefined && counted.n === n && isSure(counted);
   })
     ? n
     : null;

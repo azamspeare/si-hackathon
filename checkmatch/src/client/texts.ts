@@ -14,6 +14,10 @@ const en = {
   more: "One more",
   less: "One less",
   demoRegister: "Demo register",
+  putDown: "Put the products on the counter",
+  counting: "Counting the products",
+  counted: (n: number) => `Counted: ${n}. Now enter the products`,
+  thenPay: "Everything entered? Click Pay",
   checking: "Checking the counter",
   money: (sum: string) => `${sum} so‘m`,
 
@@ -113,6 +117,10 @@ const uz: Texts = {
   more: "Ko‘paytirish",
   less: "Kamaytirish",
   demoRegister: "Namoyish uchun kassa",
+  putDown: "Mahsulotlarni peshtaxtaga qo‘ying",
+  counting: "Mahsulotlar sanalmoqda",
+  counted: (n) => `${n} ta sanaldi. Endi kassaga kiriting`,
+  thenPay: "Hammasi kiritildimi? To‘lashni bosing",
   checking: "Peshtaxta tekshirilmoqda",
   money: (sum) => `${sum} so‘m`,
 
@@ -210,6 +218,10 @@ const ru: Texts = {
   more: "Больше",
   less: "Меньше",
   demoRegister: "Демонстрационная касса",
+  putDown: "Положите товары на прилавок",
+  counting: "Считаю товары",
+  counted: (n) => `Посчитано: ${n}. Теперь пробейте товары`,
+  thenPay: "Всё пробито? Нажмите «Оплатить»",
   checking: "Проверяю прилавок",
   money: (sum) => `${sum} сум`,
 

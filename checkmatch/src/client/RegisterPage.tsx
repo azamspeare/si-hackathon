@@ -40,6 +40,7 @@ export function RegisterPage() {
   const sum = products.reduce((all, { id, price }) => all + price * (cart[id] ?? 0), 0);
   const entered = products.filter(({ id }) => cart[id]);
   const isPaid = phase.name === "paid";
+  const problem = !camera.on ? t.noCamera : isUnclear(sale) ? t.unclear : null;
   const add = (id: string) => act({ type: "set", id, qty: (cart[id] ?? 0) + 1 });
 
   return (
@@ -103,7 +104,9 @@ export function RegisterPage() {
             <dd>{inCart(sale)}</dd>
           </div>
         </dl>
-        <p className="hint">{!camera.on ? t.noCamera : isUnclear(sale, products) ? t.unclear : ""}</p>
+        <p className={problem ? "guide unsure" : "guide"} role="status">
+          {problem ?? guide(t, sale)}
+        </p>
       </section>
 
       <footer>{t.demoRegister}</footer>
@@ -111,6 +114,16 @@ export function RegisterPage() {
       <Message t={t} phase={phase} products={products} act={act} />
     </main>
   );
+}
+
+/** What comes next: the camera counts first, then the cashier enters the products, and "Pay" compares both. */
+function guide(t: Texts, sale: Sale): string {
+  if (sale.phase.name === "checking") return t.checking;
+  if (sale.phase.name !== "entering") return "";
+  const n = shownTotal(sale);
+  if (n === null) return t.counting;
+  if (n === 0) return t.putDown;
+  return inCart(sale) ? t.thenPay : t.counted(n);
 }
 
 /** A big letter until there is a photo. */
