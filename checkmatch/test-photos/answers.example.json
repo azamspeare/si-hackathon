@@ -1,12 +1,12 @@
 {
-  "items": [
-    { "name": "burger", "looks": "round, in white paper", "qty": 1 },
-    { "name": "cola", "looks": "red can", "qty": 2 },
-    { "name": "sauce", "looks": "small plastic cup with white sauce", "qty": 1 }
+  "products": [
+    { "name": "Cola", "looks": "red can, 0.33 l", "reference": "cola.jpg" },
+    { "name": "Water", "looks": "clear plastic bottle, 0.5 l", "reference": "water.jpg" },
+    { "name": "Chips", "looks": "yellow bag", "reference": "chips.jpg" }
   ],
   "photos": [
-    { "file": "01.jpg", "counts": [1, 2, 1], "package": "open" },
-    { "file": "02.jpg", "counts": [0, 0, 1], "package": "closed" },
-    { "file": "03.jpg", "counts": [1, 1, 0], "package": "none" }
+    { "file": "01.jpg", "total": 3, "counts": [1, 1, 1] },
+    { "file": "02.jpg", "total": 2, "counts": [2, 0, 0] },
+    { "file": "03.jpg", "total": 0, "counts": [0, 0, 0] }
   ]
 }

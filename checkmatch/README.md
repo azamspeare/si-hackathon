@@ -1,18 +1,17 @@
-# Joyida
+# CheckMatch
 
-Checks a food order while it is being packed. Open the camera on a phone, pack the order in front of it and close the package. The app says what is missing, or that everything is good. The full description is in [PRODUCT.md](PRODUCT.md).
-
-Live: https://joyida.docflare.workers.dev
+Checks the cash register in a shop. A phone above the counter counts the products. If the cashier enters more or fewer products, the register warns before the customer pays. The full description is in [PRODUCT.md](../PRODUCT.md).
 
 ## Start
 
 ```bash
+cd checkmatch
 npm install
 cp .dev.vars.example .dev.vars   # put your Gemini key into it
 npm run dev
 ```
 
-The camera works on `localhost` and on HTTPS. To test on a phone, use the live link.
+Open the link in Chrome. To try it without a phone, click the QR code and put the new page into its own window next to the register. It uses the camera of the laptop. A real phone opens its camera only on the live link, because it needs HTTPS.
 
 | Command | What it does |
 |---|---|
@@ -23,38 +22,83 @@ The camera works on `localhost` and on HTTPS. To test on a phone, use the live l
 | `npm run deploy` | Puts the app online |
 | `npm run db:remote` | Updates the live database after a new file in `migrations/` |
 
-The first time online: `npx wrangler secret put GEMINI_API_KEY`, then open `/api/health`. It must say `ok`.
+The first time online: `npm run db:remote`, `npm run deploy`, `npx wrangler secret put GEMINI_API_KEY`. Then open `/api/health`. It must say `ok`.
+
+| Page | For |
+|---|---|
+| `/` | The register |
+| `/camera?room=CODE` | The phone. The QR code opens it |
+| `/products` | Names, prices, and what each product looks like |
+| `/test` | Test mode: is the count right? |
+| `/stats` | The totals. Open the site once with `?team=1` on our laptop, so our own sales don't count |
 
 ## Where things are
 
 | File | Job |
 |---|---|
-| `src/shared/decide.ts` | Remembers what was seen and decides the result. All limits are in `RULES` |
+| `src/shared/compare.ts` | Compares the register with the counter. Word for word from PRODUCT.md |
+| `src/shared/count.ts` | Decides when a count is steady. All limits are in `RULES` |
+| `src/shared/sale.ts` | One sale from the first product to the payment, and every warning |
 | `src/worker/ai.ts` | The questions to Gemini Decision 2 |
-| `src/worker/budget.ts` | Daily limit of AI calls |
-| `src/client/watch.ts` | Decides when to send a picture, and takes the sharpest one. `TOKENS_PER_MINUTE` sets the speed |
+| `src/worker/room.ts` | Connects the laptop with the phone |
+| `src/client/watch.ts` | Decides when the phone sends a picture. `TOKENS_PER_MINUTE` sets the speed |
 | `src/client/texts.ts` | All texts in Uzbek, Russian and English |
 
 ## Our numbers
 
-| Test | Result |
-|---|---|
-| Photos from the internet, 1 of each item, English | 54 of 57 right. Found 56 of 59 items, false "seen" 0 of 142 |
-| The same photos, 2 of each item, Uzbek | 55 of 57 right. One portion taken for two: 2 of 45 |
-| Food shown until its tick, with the real AI | about 1.4 s (before: 2.8 s) |
-| Package closed until the result, with the real AI | about 1.8 s (before: 3.3 s) |
-| Our own photos of a real table | not done yet |
-| 10 real orders: right results, wrong greens | not done yet |
+Measured on 19 December 2026 with a free Gemini key. The photos are from a research dataset of checkout counters, seen from above, with 3 to 9 products. They aren't in this repository. **Our own products aren't tested yet.**
 
-The times are the middle of 5 runs from a laptop, with photos instead of a camera and a free Gemini key. A photo is right when no item is missed and nothing is seen that isn't there.
+**How well the AI counts all products, 30 photos**
 
-`/stats` shows the totals. Open the site once with `?team=1` on our own phones, so our tests don't count.
+| Picture | Right | Sure, but wrong |
+|---|---|---|
+| 1024 px, `high` | 29 | 0 |
+| **512 px, `high` (the app)** | **29** | **0** |
+| 768 px, `medium` | 27 | 2 |
+| 512 px, `low` | 26 | 4 |
 
-## Decisions that PRODUCT.md left open
+**How well it counts each product, 30 photos with 7 products in the list**
 
-- The check ends only after the package was seen open first. After **Open camera again** the package is still closed, and that must not end the new check.
-- If the camera is closed with the button, an item that is still in view becomes "check by hand", because it may lie in the open package.
-- On the red and amber screens, tapping an item confirms it by hand. The saved result is always the first one, before any tap.
-- The site can be added to the home screen. Then it opens without the bars of the browser.
-- Pictures go to our server as plain JPEG, not base64. This is a third less to upload on mobile internet.
-- `/stats` doesn't count checks where the order wasn't seen.
+| On the counter | None | One | Two | Three |
+|---|---|---|---|---|
+| Right | 102 of 106 | 49 of 49 | 15 of 19 | 36 of 36 |
+
+The wrong "two" is mostly one product that lies once on its front and once on its back.
+
+**Whole sales in the real app with the real AI: 8 photos, 3 sales with each**
+
+| Sale | Right result | No clear result | Wrong result | Time, middle | Time, slowest |
+|---|---|---|---|---|---|
+| Honest | 5 green | 3 amber | 0 | 1.4 s after **Pay** | 2.1 s |
+| One product skipped | 5 red | 3 amber | 0 | 1.6 s after **Pay** | 3.0 s |
+| One product entered too often | 5 red | 3 without a warning before **Pay** | 0 | 2.9 s after the click | 3.9 s |
+
+- It was never green for a sale with a difference, and never red for an honest sale.
+- Our goal is a warning in under 3 seconds. The second kind of mistake sometimes takes longer, because it waits for a fresh picture.
+- With one reference photo of each product, 4 of 6 photos were completely right instead of 1 of 6. But the total was right in 5 instead of 6, and an answer took 1.6 s instead of 0.8 s. The app doesn't use them yet. Decide with `npm run test:ai -- --compare` and our own products.
+- With 8 products the AI couldn't decide between 7 and 8. So the demo should have 4 to 6 products with space between them.
+- A picture with 6 products costs about 2,050 tokens. A free key allows 50,000 a minute, so about 24 pictures.
+
+## Decisions that differ from PRODUCT.md, or that it left open
+
+**Warnings**
+
+- `compare` is unchanged, but by itself it showed green when the cashier left out a product and bagged it before **Pay**. So `sale.ts` looks first if the counter has fewer products than before. Then it says "4 were on the counter, now 3", in amber.
+- **Pay** needs a picture that was taken after the click. The laptop sends a number to the phone, and the phone sends it back with every new picture. So no clocks have to agree.
+- If the total is right but one product looks like another, the warning is amber: "Check by hand: Tea or Water?". The AI can mix them up, and a mistake must not accuse an honest person.
+- If the entered products alone make up the total, the AI only imagined any other product, and it is ignored. The total was right much more often than the names.
+- Before the red warning while entering, the phone takes a fresh picture. Maybe the product was put down a moment ago.
+
+**Camera**
+
+- Pictures are 512 px, not 1024. On 30 photos they were counted equally well, and the answer came faster.
+- Up to 3 pictures are on the way together, because a steady count needs 3. While nothing changes there is one every 2 seconds, and while a hand moves the phone waits.
+- The phone says "alive" every second. If that stops for 3 seconds, the laptop says "The camera isn't connected". Waiting for an answer of the AI would be wrong, because it sometimes takes longer than 3 seconds.
+- Every question about a product also names the other products. Without them the AI took one product for another more than twice as often.
+
+**Other**
+
+- If a customer leaves before anything was entered, the counter starts from zero again. Nobody is told about it yet.
+- `/stats` counts a mistake as caught only when the cashier fixed it after a red warning.
+- In Uzbek texts, o‘ and g‘ are written with ‘ because the font doesn't have ʻ.
+- The app before this one, Joyida, is in the Git history under the tag `joyida-v1`. The camera, the AI call and the sounds come from there.

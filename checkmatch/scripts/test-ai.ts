@@ -1,81 +1,90 @@
 /**
- * The photo test: how well does the AI see real food?
+ * The photo test: how well does the AI count the real products?
  *
  *   npm run test:ai               the settings of the app
- *   npm run test:ai -- --compare  also other resolutions, and items without "What it looks like"
+ *   npm run test:ai -- --compare  also "medium" resolution, and with one reference photo of each product
  *
- * Put photos and photos.json into test-photos/ (see photos.example.json). "counts" is how many of each item
- * a person can see in the photo, in the order of "items". Needs a Mac, because sips makes the photos smaller.
+ * Put about 20 photos from above and answers.json into test-photos/ (see answers.example.json). "counts" is how many
+ * of each product are on the counter, in the order of "products". Needs a Mac, because sips makes the photos smaller.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { type Item, RULES } from "../src/shared/decide.ts";
-import { lookAt, RESOLUTION, type Resolution } from "../src/worker/ai.ts";
+import { type Counted, RULES } from "../src/shared/count.ts";
+import { AiError, countProducts, RESOLUTION, type Resolution } from "../src/worker/ai.ts";
 
 const FOLDER = "test-photos";
-const Test = z.object({
-  items: z.array(z.object({ name: z.string(), looks: z.string(), qty: z.int().min(1).max(9) })).min(1),
-  photos: z.array(z.object({ file: z.string(), counts: z.array(z.int().min(0)), package: z.enum(["open", "closed", "none"]) })).min(1),
+const Answers = z.object({
+  products: z.array(z.object({ name: z.string().min(1), looks: z.string(), reference: z.string().optional() })).min(1).max(8),
+  photos: z.array(z.object({ file: z.string(), total: z.int().min(0), counts: z.array(z.int().min(0)) })).min(1),
 });
 
 const key = process.env.GEMINI_API_KEY;
 if (!key) stop("Put GEMINI_API_KEY into .dev.vars first (see .dev.vars.example).");
-if (!existsSync(join(FOLDER, "photos.json"))) stop(`Put your photos and photos.json into ${FOLDER}/ first (see photos.example.json).`);
-const { items, photos } = Test.parse(JSON.parse(readFileSync(join(FOLDER, "photos.json"), "utf8")));
-const wrong = photos.find((photo) => photo.counts.length !== items.length);
-if (wrong) stop(`${wrong.file} has ${wrong.counts.length} counts, but there are ${items.length} items.`);
+if (!existsSync(join(FOLDER, "answers.json"))) stop(`Put your photos and answers.json into ${FOLDER}/ first (see answers.example.json).`);
+const { products: listed, photos } = Answers.parse(JSON.parse(readFileSync(join(FOLDER, "answers.json"), "utf8")));
+const wrong = photos.find((photo) => photo.counts.length !== listed.length);
+if (wrong) stop(`${wrong.file} has ${wrong.counts.length} counts, but there are ${listed.length} products.`);
 
+const products = listed.map((product, i) => ({ ...product, id: String(i) }));
 const pictures = makeSmall(photos.map((photo) => photo.file));
-const compare = process.argv.includes("--compare");
-await run(`${RESOLUTION} resolution, as in the app`, items, RESOLUTION);
-if (compare) {
-  for (const other of (["low", "medium", "high"] as const).filter((r) => r !== RESOLUTION)) await run(`${other} resolution`, items, other);
-  await run('without "What it looks like"', items.map((item) => ({ ...item, looks: "" })), RESOLUTION);
+await run(`${RESOLUTION} resolution, as in the app`, RESOLUTION);
+if (process.argv.includes("--compare")) {
+  await run("medium resolution", "medium");
+  const files = products.map((product) => product.reference);
+  if (files.every((file) => file !== undefined)) await run("with a reference photo of each product", RESOLUTION, makeSmall(files));
+  else console.log('\nNo test with reference photos: every product needs a "reference" in answers.json.');
 }
 
-async function run(title: string, order: Item[], resolution: Resolution) {
+async function run(title: string, resolution: Resolution, references?: ArrayBuffer[]) {
   console.log(`\n=== ${title}`);
   const ms: number[] = [];
-  let right = 0;
-  let falseSeen = 0;
-  let notSeen = 0;
-  let packageWrong = 0;
+  let [right, totalRight, sureButWrong] = [0, 0, 0];
 
   // One after another, so the times are the same as in the app.
   for (const [p, photo] of photos.entries()) {
-    const began = performance.now();
-    const look = await lookAt(key, pictures[p]!, order, [], resolution);
-    ms.push(performance.now() - began);
+    const { seen, took } = await patiently(() => countProducts(key, pictures[p]!, products, resolution, references));
+    ms.push(took);
 
     const mistakes: string[] = [];
-    order.forEach(({ name, qty }, i) => {
-      const real = Math.min(photo.counts[i]!, qty);
-      const seen = look.seen[i]!.filter((chance) => chance >= RULES.sure).length;
-      if (seen === real) return;
-      if (seen > real) falseSeen++;
-      else notSeen++;
-      mistakes.push(`${name}: ${real} in the photo, AI saw ${seen} (at least 1, 2, ...: ${look.seen[i]!.join(", ")})`);
-    });
-    const pack = look.open >= RULES.sure ? "open" : look.closed >= RULES.sure ? "closed" : "none";
-    if (pack !== photo.package) {
-      packageWrong++;
-      mistakes.push(`package: ${photo.package}, AI saw ${pack} (open ${look.open}, closed ${look.closed})`);
-    }
+    const check = (name: string, real: number, { n, chance }: Counted) => {
+      if (n === real && chance >= RULES.sure) return true;
+      if (n !== null && n !== real && chance >= RULES.sure) sureButWrong++;
+      mistakes.push(`${name}: ${real} on the counter, AI says ${n ?? "can't tell"} (${chance.toFixed(2)})`);
+      return false;
+    };
+    if (check("total", photo.total, seen.total)) totalRight++;
+    for (const [i, { id, name }] of products.entries()) check(name, photo.counts[i]!, seen.products[id]!);
+
     if (!mistakes.length) right++;
     console.log(`${mistakes.length ? "WRONG" : "right"}  ${photo.file}  ${Math.round(ms.at(-1)!)} ms`);
     for (const mistake of mistakes) console.log(`         ${mistake}`);
   }
 
-  console.log(`\n${right} of ${photos.length} photos right. Average time ${Math.round(ms.reduce((a, b) => a + b) / ms.length)} ms, slowest ${Math.round(Math.max(...ms))} ms.`);
-  console.log(`False "seen": ${falseSeen} (dangerous, can give a wrong green). Not seen: ${notSeen}. Package wrong: ${packageWrong}.`);
+  console.log(`\nTotal and products right: ${right} of ${photos.length}. Total right: ${totalRight} of ${photos.length}.`);
+  console.log(`Sure, but wrong: ${sureButWrong} (dangerous). Average time ${Math.round(ms.reduce((a, b) => a + b) / ms.length)} ms, slowest ${Math.round(Math.max(...ms))} ms.`);
 }
 
-/** The same size and quality as the pictures from the camera. */
+/** A free key allows about 24 pictures a minute. So wait when there are too many, and measure only the answer itself. */
+async function patiently<T>(request: () => Promise<T>): Promise<{ seen: T; took: number }> {
+  for (let tries = 1; ; tries++) {
+    const began = performance.now();
+    try {
+      return { seen: await request(), took: performance.now() - began };
+    } catch (error) {
+      const canWait = error instanceof AiError && (error.problem === "busy" || error.problem === "ai") && tries < 6;
+      if (!canWait) throw error;
+      console.log(`       ${error.message}. Trying again${error.problem === "busy" ? " in 20 seconds" : ""}.`);
+      if (error.problem === "busy") await new Promise((resolve) => setTimeout(resolve, 20_000));
+    }
+  }
+}
+
+/** The same size and quality as the pictures from the phone. */
 function makeSmall(files: string[]): ArrayBuffer[] {
-  const folder = mkdtempSync(join(tmpdir(), "joyida-"));
+  const folder = mkdtempSync(join(tmpdir(), "checkmatch-"));
   try {
     return files.map((file, i) => {
       const small = join(folder, `${i}.jpg`);
