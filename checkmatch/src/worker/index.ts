@@ -1,29 +1,34 @@
+import { Buffer } from "node:buffer";
 import { Hono } from "hono";
 import { z } from "zod";
-import type { OrderReport, Problem, Stats } from "../shared/api.ts";
-import type { Item } from "../shared/decide.ts";
-import { AiError, lookAt, ping } from "./ai.ts";
+import { type CountReport, type FrameAnswer, type Problem, ROOM_CODE, type SaleReport, type Stats } from "../shared/api.ts";
+import type { Look } from "../shared/count.ts";
+import { AiError, countProducts, ping } from "./ai.ts";
 import { hasBudget } from "./budget.ts";
+
+export { Room } from "./room.ts";
 
 type Bindings = Env & { GEMINI_API_KEY?: string };
 
 const MAX_PICTURE_BYTES = 1_000_000;
+const MAX_SUM = 1_000_000_000;
 
-const name = z.string().trim().min(1).max(60);
-const qty = z.int().min(1).max(9);
-const Items = z.array(z.object({ name, looks: z.string().trim().max(120), qty })).min(1).max(20) satisfies z.ZodType<Item[]>;
-const Indexes = z.array(z.int().min(0)).max(20);
-
-const Report = z.object({
+const Sale = z.object({
   id: z.uuid(),
-  visitor: z.uuid(),
   team: z.boolean(),
-  items: z.array(z.object({ name, qty, state: z.enum(["packed", "outside", "missing", "check"]) })).min(1).max(20),
-  result: z.enum(["good", "missing", "check", "unseen"]),
-  wasRight: z.boolean().nullable(),
-  pictures: z.int().min(0).max(100_000),
-  averageAnswerMs: z.int().min(0).max(60_000),
-}) satisfies z.ZodType<OrderReport>;
+  products: z.array(z.object({ name: z.string().trim().min(1).max(40), qty: z.int().min(1).max(99) })).max(8),
+  totalSum: z.int().min(0).max(MAX_SUM),
+  result: z.enum(["match", "not_entered", "over", "unsure"]),
+  moneySaved: z.int().min(0).max(MAX_SUM),
+  answerToWarning: z.enum(["fixed", "again", "kept"]).nullable(),
+}) satisfies z.ZodType<SaleReport>;
+
+const Count = z.object({
+  id: z.uuid(),
+  place: z.string().trim().max(80),
+  counted: z.int().min(0).max(9),
+  wasRight: z.boolean(),
+}) satisfies z.ZodType<CountReport>;
 
 const app = new Hono<{ Bindings: Bindings }>().basePath("/api");
 
@@ -39,57 +44,82 @@ app.use(async (c, next) => {
   await next();
 });
 
-/** Every AI call goes through here first. */
-app.on(["GET", "POST"], ["/look", "/health"], async (c, next) => {
-  if (!(await hasBudget(c.env, c.executionCtx))) throw new AiError("limit", "MAX_AI_CALLS_PER_DAY reached");
-  await next();
-});
-
 app.get("/health", async (c) => {
+  await needBudget(c.env);
   await ping(c.env.GEMINI_API_KEY);
   return c.text("ok");
 });
 
-/** One picture in, probabilities out. Nothing is saved. */
-app.post("/look", async (c) => {
-  const form = await c.req.formData();
-  const picture = form.get("picture");
-  const items = Items.safeParse(parseJson(form.get("items")));
-  const find = Indexes.safeParse(parseJson(form.get("find") ?? "[]"));
-  if (!items.success || !find.success || find.data.some((i) => i >= items.data.length)) return c.json({ error: "Bad request" }, 400);
-  if (!(picture instanceof File) || picture.size > MAX_PICTURE_BYTES) return c.json({ error: "Bad request" }, 400);
-  return c.json(await lookAt(c.env.GEMINI_API_KEY, await picture.arrayBuffer(), items.data, find.data));
+/** The laptop and the phone stay connected here. */
+app.get("/rooms/:code/:role{register|camera}", (c) => {
+  if (!ROOM_CODE.test(c.req.param("code"))) return c.json({ error: "Bad room code" }, 400);
+  if (c.req.header("upgrade") !== "websocket") return c.text("WebSocket only", 426);
+  return roomOf(c.env, c.req.param("code")).fetch(c.req.raw);
 });
 
-app.post("/orders", async (c) => {
-  const report = Report.safeParse(await c.req.json().catch(() => null));
-  if (!report.success) return c.json({ error: "Bad request" }, 400);
-  const { id, visitor, team, items, result, wasRight, pictures, averageAnswerMs } = report.data;
-  await c.env.DB.prepare(
-    `INSERT INTO orders (id, visitor, team, items, result, was_right, pictures, average_answer_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (id) DO UPDATE SET was_right = excluded.was_right`,
-  )
-    .bind(id, visitor, Number(team), JSON.stringify(items), result, wasRight === null ? null : Number(wasRight), pictures, averageAnswerMs)
+/** One picture from the phone. The laptop gets it together with its count. Nothing is saved. */
+app.post("/rooms/:code/frame", async (c) => {
+  const check = z.coerce.number().int().min(0).safeParse(c.req.header("x-check"));
+  if (!ROOM_CODE.test(c.req.param("code")) || !check.success) return c.json({ error: "Bad request" }, 400);
+  if (Number(c.req.header("content-length")) > MAX_PICTURE_BYTES) return c.json({ error: "Picture too big" }, 400);
+  const picture = await c.req.arrayBuffer();
+  if (!isJpeg(picture) || picture.byteLength > MAX_PICTURE_BYTES) return c.json({ error: "Not a JPEG, or too big" }, 400);
+
+  const room = roomOf(c.env, c.req.param("code"));
+  const products = await room.products();
+  if (!products) return c.json({ registerOpen: false } satisfies FrameAnswer);
+  try {
+    await needBudget(c.env);
+    const look: Look = { ...(await countProducts(c.env.GEMINI_API_KEY, picture, products)), check: check.data };
+    await room.publish({ type: "picture", image: Buffer.from(picture).toString("base64"), look });
+    return c.json({ registerOpen: true, look } satisfies FrameAnswer);
+  } catch (error) {
+    await room.publish({ type: "problem", problem: error instanceof AiError ? error.problem : "ai" });
+    throw error;
+  }
+});
+
+app.post("/sales", async (c) => {
+  const sale = Sale.safeParse(await c.req.json().catch(() => null));
+  if (!sale.success) return c.json({ error: "Bad request" }, 400);
+  const { id, team, products, totalSum, result, moneySaved, answerToWarning } = sale.data;
+  await c.env.DB.prepare("INSERT OR IGNORE INTO sales (id, team, products, total_sum, result, money_saved, answer_to_warning) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, Number(team), JSON.stringify(products), totalSum, result, moneySaved, answerToWarning)
     .run();
   return c.body(null, 204);
 });
 
-/** Totals only. Our own tests (team) and checks that saw nothing don't count. */
-app.get("/stats", async (c) => {
-  const stats = await c.env.DB.prepare(
-    `SELECT COUNT(*) AS orders, COUNT(*) FILTER (WHERE result = 'missing') AS missing,
-            COUNT(was_right) AS answered, COUNT(*) FILTER (WHERE was_right = 1) AS right
-     FROM orders WHERE team = 0 AND result != 'unseen'`,
-  ).first<Stats>();
-  return c.json(stats);
+app.post("/counts", async (c) => {
+  const count = Count.safeParse(await c.req.json().catch(() => null));
+  if (!count.success) return c.json({ error: "Bad request" }, 400);
+  const { id, place, counted, wasRight } = count.data;
+  await c.env.DB.prepare("INSERT OR IGNORE INTO counts (id, place, counted, was_right) VALUES (?, ?, ?, ?)").bind(id, place, counted, Number(wasRight)).run();
+  return c.body(null, 204);
 });
 
-function parseJson(text: unknown): unknown {
-  try {
-    return JSON.parse(String(text));
-  } catch {
-    return null;
-  }
+/** Totals only. Our own sales (team) don't count. A mistake is caught when the cashier fixed it after a red warning. */
+app.get("/stats", async (c) => {
+  const [sales, counts] = await c.env.DB.batch<Record<string, number>>([
+    c.env.DB.prepare(
+      `SELECT COUNT(*) AS sales, COUNT(*) FILTER (WHERE result IN ('not_entered', 'over') AND answer_to_warning = 'fixed') AS caught,
+              COALESCE(SUM(money_saved), 0) AS money
+       FROM sales WHERE team = 0`,
+    ),
+    c.env.DB.prepare("SELECT COUNT(*) AS counts, COUNT(*) FILTER (WHERE was_right = 1) AS right FROM counts"),
+  ]);
+  return c.json({ ...sales!.results[0], ...counts!.results[0] } as unknown as Stats);
+});
+
+const roomOf = (env: Env, code: string) => env.ROOM.get(env.ROOM.idFromName(code));
+
+/** Every AI call goes through here first. */
+async function needBudget(env: Env) {
+  if (!(await hasBudget(env))) throw new AiError("limit", "MAX_AI_CALLS_PER_DAY reached");
+}
+
+function isJpeg(picture: ArrayBuffer) {
+  const [a, b, c] = new Uint8Array(picture.slice(0, 3));
+  return a === 0xff && b === 0xd8 && c === 0xff;
 }
 
 export default app;

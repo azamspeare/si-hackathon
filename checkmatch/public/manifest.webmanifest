@@ -1,10 +1,10 @@
 {
-  "name": "Joyida",
-  "short_name": "Joyida",
+  "name": "CheckMatch",
+  "short_name": "CheckMatch",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#E4EAF1",
-  "theme_color": "#E4EAF1",
+  "background_color": "#E7ECE8",
+  "theme_color": "#E7ECE8",
   "icons": [
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
     { "src": "/icon-180.png", "sizes": "180x180", "type": "image/png" },

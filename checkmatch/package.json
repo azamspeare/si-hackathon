@@ -1,5 +1,5 @@
 {
-  "name": "joyida",
+  "name": "checkmatch",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -11,12 +11,13 @@
     "test:ai": "node --env-file-if-exists=.dev.vars scripts/test-ai.ts",
     "types": "wrangler types",
     "check": "wrangler types && tsc --noEmit && tsc --noEmit -p src/client",
-    "db:local": "wrangler d1 migrations apply joyida-db --local",
-    "db:remote": "wrangler d1 migrations apply joyida-db --remote"
+    "db:local": "wrangler d1 migrations apply checkmatch-db --local",
+    "db:remote": "wrangler d1 migrations apply checkmatch-db --remote"
   },
   "dependencies": {
     "@fontsource-variable/golos-text": "^5.3.1",
     "hono": "^5.0.3",
+    "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.6.7"

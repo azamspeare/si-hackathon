@@ -1,5 +1,4 @@
-import type { OrderReport, Problem, Stats } from "../shared/api.ts";
-import type { Look } from "../shared/decide.ts";
+import type { CountReport, FrameAnswer, Problem, SaleReport, Stats } from "../shared/api.ts";
 
 const TIMEOUT_MS = 4500;
 
@@ -11,13 +10,14 @@ export class WatchError extends Error {
   }
 }
 
-/** Sends one picture and returns what the AI saw in it. For the items in `find` it also says where they are. */
-export async function look(items: string, find: number[], picture: Blob): Promise<Look> {
-  const body = new FormData();
-  body.set("items", items);
-  body.set("find", JSON.stringify(find));
-  body.set("picture", picture, "picture.jpg");
-  const response = await fetch("/api/look", { method: "POST", body, signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => {
+/** Sends one picture. The laptop gets it with its count, and the phone gets the count too. */
+export async function sendFrame(room: string, check: number, picture: Blob): Promise<FrameAnswer> {
+  const response = await fetch(`/api/rooms/${room}/frame`, {
+    method: "POST",
+    headers: { "x-check": String(check) },
+    body: picture,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  }).catch(() => {
     throw new WatchError("offline");
   });
   const answer = await response.json().catch(() => ({}));
@@ -25,15 +25,12 @@ export async function look(items: string, find: number[], picture: Blob): Promis
   return answer;
 }
 
-/** Nobody has to wait for this, and the person packing can't fix it if it fails. */
-export function report(order: OrderReport) {
-  fetch("/api/orders", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(order),
-    keepalive: true,
-  }).catch(() => {});
+/** Nobody has to wait for this, and the cashier can't fix it if it fails. */
+function save(path: string, body: unknown) {
+  fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: true }).catch(() => {});
 }
+export const saveSale = (sale: SaleReport) => save("/api/sales", sale);
+export const saveCount = (count: CountReport) => save("/api/counts", count);
 
 export async function stats(): Promise<Stats> {
   const response = await fetch("/api/stats");

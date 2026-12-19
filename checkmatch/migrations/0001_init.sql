@@ -1,14 +1,22 @@
--- One row for each result, so the jury can check our numbers.
-CREATE TABLE orders (
+-- One row for each payment, so the jury can check our numbers.
+CREATE TABLE sales (
   id TEXT PRIMARY KEY,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  visitor TEXT NOT NULL,
   team INTEGER NOT NULL,
-  items TEXT NOT NULL,
+  products TEXT NOT NULL,
+  total_sum INTEGER NOT NULL,
   result TEXT NOT NULL,
-  was_right INTEGER,
-  pictures INTEGER NOT NULL,
-  average_answer_ms INTEGER NOT NULL
+  money_saved INTEGER NOT NULL,
+  answer_to_warning TEXT
+) STRICT;
+
+-- The test mode: one row each time a person says if the count was right.
+CREATE TABLE counts (
+  id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  place TEXT NOT NULL,
+  counted INTEGER NOT NULL,
+  was_right INTEGER NOT NULL
 ) STRICT;
 
 CREATE TABLE ai_calls (

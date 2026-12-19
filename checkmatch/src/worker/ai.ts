@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { z } from "zod";
-import type { Problem } from "../shared/api.ts";
-import type { Item, Look, Place } from "../shared/decide.ts";
+import type { Problem, ProductInfo } from "../shared/api.ts";
+import type { Counted, Look } from "../shared/count.ts";
 
 /** Gemini Decision 2 answers fixed questions with probabilities: https://aistudio.google.com/docs/decisions-api */
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/decisions";
@@ -9,8 +9,8 @@ const MODEL = "gemini-decision-2";
 const TIMEOUT_MS = 4000;
 
 export type Resolution = "low" | "medium" | "high";
-/** "low" costs half as many tokens as "medium" and saw food equally well in our test. */
-export const RESOLUTION: Resolution = "low";
+/** On 30 photos of real counters "high" counted 29 right and was never sure about a wrong number. "low" was 4 times. */
+export const RESOLUTION: Resolution = "high";
 
 export class AiError extends Error {
   readonly problem: Problem;
@@ -20,41 +20,30 @@ export class AiError extends Error {
   }
 }
 
-/** The model never sees our keys like item_0, so each question must be complete by itself. Every word costs tokens. */
-const fullName = ({ name, looks }: Item) => name + (looks && ` (${looks})`);
-const CANT_TELL = { cant_tell: "Hidden or blurred" };
+/** The model never sees our keys like p_0, so each question must be complete by itself. Every word costs tokens. */
+const NUMBERS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
 
-/** "Servings" matters: without it the AI counts single fries, and one box of fries looks like two. */
-function itemQuestion(item: Item) {
-  const counts = Array.from({ length: item.qty }, (_, i) => [i + 1, i ? `${i + 1} separate servings` : "One serving, even if it has many pieces"]);
-  return {
-    type: "choice",
-    instructions: `How many separate servings of this can be seen on the table, in a hand or in an open bag: ${fullName(item)}?`,
-    criteria: { "0": "None", ...Object.fromEntries(counts), more: `More than ${item.qty}`, ...CANT_TELL },
-  };
-}
-
-/** The AI can't give exact positions, but it knows in which ninth of the picture something is. */
-const CELLS = ["top", "middle", "bottom"].flatMap((row, y) =>
-  ["left", "center", "right"].map((column, x) => ({ name: `${row} ${column}`, x: (x + 0.5) / 3, y: (y + 0.5) / 3 })),
-);
-
-const placeQuestion = (item: Item) => ({
+const totalQuestion = {
   type: "choice",
-  instructions: `Where on the table, in a hand or in an open bag is this: ${fullName(item)}?`,
-  criteria: { ...Object.fromEntries(CELLS.map((cell) => [cell.name, ""])), none: "It isn't there", ...CANT_TELL },
-});
-
-const packageQuestion = {
-  type: "choice",
-  instructions: "Is the big takeaway bag or box for the whole order open or closed? Ignore wraps and cups for one dish.",
+  instructions:
+    "This is a shop counter seen from above. How many separate products for sale are on the counter? Don't count hands, phones, money, cards, receipts or shopping bags.",
   criteria: {
-    open: "Its top is wide open",
-    closed: "Its top is folded, stapled or tied, or its lid is on",
-    none: "Not in the picture",
-    cant_tell: "Its top is hidden or blurred",
+    "0": "No products",
+    ...Object.fromEntries(NUMBERS.map((word, i) => [i + 1, `Exactly ${word}`])),
+    more: "Ten or more",
+    unclear: "The picture is blurred, or something covers the products",
   },
 };
+
+/** The names of the other products matter: without them the AI took one product for another more than twice as often. */
+function productQuestion({ name, looks }: ProductInfo, products: ProductInfo[]) {
+  const others = products.map((product) => product.name).filter((other) => other !== name);
+  return {
+    type: "choice",
+    instructions: `How many of this product lie on the shop counter: ${name}${looks && ` (${looks})`}?${others.length ? ` Don't count other products: ${others.join(", ")}.` : ""}`,
+    criteria: { "0": "None, or only other products", "1": "1", "2": "2", "3": "3", more: "4 or more", unclear: "Hidden or blurred" },
+  };
+}
 
 const Reply = z.object({ answers: z.record(z.string(), z.unknown()) });
 const Answer = z.object({ probabilities: z.record(z.string(), z.number().min(0).max(1)) });
@@ -90,54 +79,38 @@ function problemOf(status: number, message: string): Problem {
 }
 
 /**
- * Asks about one JPEG picture. An answer that is missing or broken counts as "can't tell".
- * The place costs extra tokens, so it's only asked for the items in `find`.
+ * Asks about one JPEG picture: how many products there are, and how many of each. All questions go in one request.
+ * Only the photo test sends references: one photo of each product, in the same order.
  */
-export async function lookAt(key: string | undefined, picture: ArrayBuffer, items: Item[], find: number[] = [], resolution = RESOLUTION): Promise<Look> {
-  const answers = await ask(
-    key,
-    [{ type: "image", mime_type: "image/jpeg", data: Buffer.from(picture).toString("base64"), resolution }],
-    {
-      package: packageQuestion,
-      ...Object.fromEntries(items.map((item, i) => [`item_${i}`, itemQuestion(item)])),
-      ...Object.fromEntries(find.map((i) => [`where_${i}`, placeQuestion(items[i]!)])),
-    },
-  );
-  const chances = (key: string) => Answer.safeParse(answers[key]).data?.probabilities ?? {};
-  const pack = chances("package");
+export async function countProducts(
+  key: string | undefined,
+  picture: ArrayBuffer,
+  products: ProductInfo[],
+  resolution = RESOLUTION,
+  references: ArrayBuffer[] = [],
+): Promise<Omit<Look, "check">> {
+  const image = (jpeg: ArrayBuffer) => ({ type: "image", mime_type: "image/jpeg", data: Buffer.from(jpeg).toString("base64"), resolution });
+  const text = (words: string) => ({ type: "text", text: `\n${words}:\n` });
+  const questions = [totalQuestion, ...products.map((product) => productQuestion(product, products))];
+  let input: object[] = [image(picture)];
+  if (references.length) {
+    input = [...references.flatMap((photo, i) => [text(`Reference photo of ${products[i]!.name}`), image(photo)]), text("CHECK THIS PHOTO"), ...input];
+    for (const [i, question] of questions.entries()) questions[i] = { ...question, instructions: `Answer only about what is in the last photo. ${question.instructions}` };
+  }
 
+  const answers = await ask(key, input, Object.fromEntries(questions.map((question, i) => [i ? `p_${i - 1}` : "total", question])));
   return {
-    seen: items.map(({ qty }, i) => atLeast(chances(`item_${i}`), qty)),
-    at: items.map((_, i) => middle(chances(`where_${i}`))),
-    open: pack.open ?? 0,
-    closed: pack.closed ?? 0,
+    total: likeliest(answers.total),
+    products: Object.fromEntries(products.map(({ id }, i) => [id, likeliest(answers[`p_${i}`])])),
   };
 }
 
-/** Turns "exactly 1, exactly 2, more" into "at least 1, at least 2". */
-function atLeast(chances: Record<string, number>, qty: number): number[] {
-  const result: number[] = [];
-  let sum = chances.more ?? 0;
-  for (let n = qty; n > 0; n--) {
-    sum += chances[n] ?? 0;
-    result.unshift(round(sum));
-  }
-  return result;
+/** The answer with the highest chance. "unclear", "more" and a missing answer are not a number. */
+function likeliest(answer: unknown): Counted {
+  const chances = Object.entries(Answer.safeParse(answer).data?.probabilities ?? {});
+  const [choice, chance] = chances.reduce((best, next) => (next[1] > best[1] ? next : best), ["unclear", 0]);
+  return { n: /^\d$/.test(choice) ? Number(choice) : null, chance };
 }
-
-/** The middle of all cells, weighted by their chances. So an item between two cells gets a place between them. */
-function middle(chances: Record<string, number>): Place | null {
-  let [sum, x, y] = [0, 0, 0];
-  for (const cell of CELLS) {
-    const chance = chances[cell.name] ?? 0;
-    sum += chance;
-    x += chance * cell.x;
-    y += chance * cell.y;
-  }
-  return sum >= 0.5 ? [round(x / sum), round(y / sum)] : null;
-}
-
-const round = (n: number) => Math.round(n * 1000) / 1000;
 
 /** The smallest possible question, to see if the key and the location work. */
 export const ping = (key: string | undefined) =>

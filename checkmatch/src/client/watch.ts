@@ -1,10 +1,10 @@
 import type { Problem } from "../shared/api.ts";
-import { type Item, type Look, RULES } from "../shared/decide.ts";
-import { look, WatchError } from "./api.ts";
+import { isSteady, type Look, RULES, remember } from "../shared/count.ts";
+import { sendFrame, WatchError } from "./api.ts";
 
 /**
- * Sends pictures to the AI: fast while something changes, slowly while nothing does.
- * Every picture is the sharpest new one, and shows exactly what the person sees on the screen.
+ * Sends pictures to the AI: at once when the register asks, fast while something changes, slowly while nothing does.
+ * Every picture is the sharpest new one, and shows exactly what the person sees on the phone.
  */
 
 /**
@@ -12,28 +12,29 @@ import { look, WatchError } from "./api.ts";
  * After turning on billing in Google AI Studio, put 3_000_000 here: then the app never has to save.
  */
 const TOKENS_PER_MINUTE = 48_000;
-/** A third can be used at once. The rest comes back second by second. */
-const BURST = TOKENS_PER_MINUTE / 3;
+/** Half can be used at once. The rest comes back second by second. */
+const BURST = TOKENS_PER_MINUTE / 2;
 const TOKENS_PER_MS = (TOKENS_PER_MINUTE - BURST) / 60_000;
-/** Only for moments when something waits for proof, so the end of packing is never slow. */
-const RESERVE = BURST / 3;
-/** Measured: the picture with the question about the package, one item, each more of the same item, and one place. */
-const TOKENS = { picture: 395, item: 98, more: 11, place: 120 };
+/** Measured: the picture with the question about the total, and one product. Until the first answer we expect 8 products. */
+const TOKENS = { picture: 1290, product: 130 };
+
+/** Why a picture is sent, and how much must stay for more important ones. "Pay" may use up everything, so it never waits. */
+type Reason = "asked" | "changed" | "calm";
+const KEEP: Record<Reason, number> = { asked: 0, changed: BURST / 4, calm: (BURST * 4) / 5 };
 
 const SAMPLE_MS = 100;
-/** Between two pictures while something changes or waits for proof. */
 const FAST_MS = 350;
-/** Between two pictures while nothing changes. */
 const SLOW_MS = 2000;
-/** The second picture leaves before the first answer is back. An answer that takes too long stops counting. */
-const AT_ONCE = 2;
-const TOO_LONG_MS = 1200;
+/** While a hand moves over the counter no count can be steady. So wait until it's still, but not longer than this. */
+const MOVING_MS = 1500;
+/** A count needs 3 pictures, so 3 may be on the way together. An answer that takes too long stops counting. */
+const AT_ONCE = RULES.times;
+const TOO_LONG_MS = 1500;
 /** After "too many requests" wait twice as long each time, up to this. */
 const LONGEST_PAUSE_MS = 4000;
-/** 512 px sees food as well as 768 px in our photo test, and the answer comes 0.3 s earlier. */
+/** 512 px counts as well as 1024 px in our photo test, and the answer comes 0.3 s earlier. */
 const LONGEST_SIDE = 512;
 const JPEG_QUALITY = 0.65;
-const LAST_ANSWER_MS = 1500;
 /** Short breaks happen all the time. Only tell the person about longer ones. */
 const SHOW_PROBLEM_MS = 2500;
 
@@ -47,15 +48,11 @@ function refillBudget() {
 }
 
 interface Events {
-  look(look: Look, ms: number): void;
+  /** What the register wants now. Without an open register nobody needs pictures. */
+  register(): { open: boolean; check: number };
+  look(look: Look): void;
   /** null means that watching works again. */
   problem(problem: Problem | null): void;
-  /** Watching stopped for so long that something could have been packed unseen. */
-  blind(): void;
-  /** Something is waiting for proof, so don't slow down now. */
-  isUrgent(): boolean;
-  /** The items that need a label on the picture. */
-  toFind(): number[];
 }
 
 export async function openCamera(video: HTMLVideoElement): Promise<MediaStream> {
@@ -68,12 +65,13 @@ export async function openCamera(video: HTMLVideoElement): Promise<MediaStream> 
   return stream;
 }
 
-/** Starts watching. The returned function stops it. Say true to wait a moment for the last answers. */
-export function watch(video: HTMLVideoElement, track: MediaStreamTrack, items: Item[], on: Events) {
-  const order = JSON.stringify(items);
-  const orderTokens = items.reduce((sum, { qty }) => sum + TOKENS.item + TOKENS.more * (qty - 1), TOKENS.picture);
+/** Starts watching. The returned function stops it. */
+export function watch(video: HTMLVideoElement, track: MediaStreamTrack, room: string, on: Events) {
   const camera = sharpest(video);
-  const waiting = new Set<Promise<void>>();
+  let recent: Look[] = [];
+  let check = -1;
+  /** How many pictures were sent for the newest question. */
+  let asked = 0;
   let finished = false;
   let onTheWay = 0;
   let pause = 0;
@@ -84,25 +82,22 @@ export function watch(video: HTMLVideoElement, track: MediaStreamTrack, items: I
 
   function failed(problem: Problem) {
     if (problem === "busy") pause = Math.min(Math.max(pause * 2, FAST_MS), LONGEST_PAUSE_MS);
-    const gap = performance.now() - lastAnswer;
-    if (gap > SHOW_PROBLEM_MS) on.problem(problem);
-    if (gap > RULES.maxGapMs) on.blind();
+    if (performance.now() - lastAnswer > SHOW_PROBLEM_MS) on.problem(problem);
   }
 
-  async function lookOnce(picture: Promise<Blob>, find: number[]) {
-    const began = performance.now();
+  async function send(picture: Promise<Blob>, check: number) {
     const number = ++sent;
     try {
-      const answer = await look(order, find, await picture);
+      const answer = await sendFrame(room, check, await picture);
       if (finished) return;
-      if (performance.now() - lastAnswer > RULES.maxGapMs) on.blind();
       lastAnswer = performance.now();
       pause = pause > FAST_MS ? pause / 2 : 0;
       on.problem(null);
-      // With two on the way, an older answer can come last. It would only bring back the past.
-      if (number < newest) return;
+      // With more than one on the way, an older answer can come last. It would only bring back the past.
+      if (!answer.registerOpen || number < newest) return;
       newest = number;
-      on.look(answer, Math.round(lastAnswer - began));
+      recent = remember(recent, answer.look);
+      on.look(answer.look);
     } catch (error) {
       if (!finished) failed(error instanceof WatchError ? error.problem : "ai");
     }
@@ -113,28 +108,40 @@ export function watch(video: HTMLVideoElement, track: MediaStreamTrack, items: I
     // A stopped camera keeps its last frame. Never send that one again.
     if (track.readyState !== "live" || track.muted) return failed("camera");
 
-    const changed = camera.sample();
-    const urgent = on.isUrgent();
-    const rest = pause || (urgent || changed ? FAST_MS : SLOW_MS);
-    if (performance.now() - sentAt < rest || onTheWay >= (pause ? 1 : AT_ONCE)) return;
+    const register = on.register();
+    if (!register.open) {
+      recent = [];
+      lastAnswer = performance.now();
+      return;
+    }
+    if (register.check !== check) {
+      // Only a picture from now on can answer the new question.
+      check = register.check;
+      asked = 0;
+      camera.forget();
+    }
 
-    const find = on.toFind();
-    const cost = orderTokens + TOKENS.place * find.length;
-    if (budget - cost < (urgent ? 0 : RESERVE)) return;
+    const { changed, moving } = camera.sample();
+    const reason: Reason = asked < RULES.times ? "asked" : changed || !isSteady(recent) ? "changed" : "calm";
+    const isFirst = asked === 0 && !pause;
+    const rest = pause || (reason === "calm" ? SLOW_MS : reason === "changed" && moving ? MOVING_MS : FAST_MS);
+    if (!isFirst && (performance.now() - sentAt < rest || onTheWay >= (pause ? 1 : AT_ONCE))) return;
+
+    const products = recent.length ? Object.keys(recent[0]!.products).length : 8;
+    const cost = TOKENS.picture + TOKENS.product * products;
+    if (budget - cost < KEEP[reason]) return;
 
     const picture = camera.take();
     if (!picture) return;
     sentAt = performance.now();
     budget -= cost;
-    const answer = lookOnce(picture, find).finally(() => waiting.delete(answer));
-    waiting.add(answer);
+    asked++;
     onTheWay++;
-    Promise.race([answer, sleep(TOO_LONG_MS)]).then(() => onTheWay--);
+    Promise.race([send(picture, check), sleep(TOO_LONG_MS)]).then(() => onTheWay--);
   }, SAMPLE_MS);
 
-  return async function stop(wait: boolean) {
+  return function stop() {
     clearInterval(timer);
-    if (wait) await Promise.race([Promise.all(waiting), sleep(LAST_ANSWER_MS)]);
     finished = true;
   };
 }
@@ -148,8 +155,9 @@ function sharpest(video: HTMLVideoElement) {
   let score = -1;
   let keptAt = 0;
   let kept: number[] = [];
-  /** The last two pictures that were sent. One picture proves nothing, so a new scene is sent twice without waiting. */
-  let sent: number[][] = [[], []];
+  let samples: number[][] = [];
+  /** The last pictures that were sent. One picture proves nothing, so a new scene is sent 3 times without waiting. */
+  let sent: number[][] = Array.from({ length: RULES.times }, () => []);
 
   function copy(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, longest: number) {
     const [x, y, width, height] = visiblePart(video);
@@ -161,9 +169,9 @@ function sharpest(video: HTMLVideoElement) {
   }
 
   return {
-    /** Looks at the video now. True if it shows something that wasn't sent twice yet. */
-    sample(): boolean {
-      if (!video.videoWidth || !video.clientWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return false;
+    /** Looks at the video now. `changed` means that this wasn't sent 3 times yet. */
+    sample(): { changed: boolean; moving: boolean } {
+      if (!video.videoWidth || !video.clientWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return { changed: false, moving: false };
       copy(small, smallContext, 160);
       const { sharpness, cells } = measure(smallContext.getImageData(0, 0, small.width, small.height));
       if (sharpness > score || performance.now() - keptAt > FAST_MS || isDifferent(cells, kept)) {
@@ -172,13 +180,19 @@ function sharpest(video: HTMLVideoElement) {
         kept = cells;
         keptAt = performance.now();
       }
-      return sent.some((before) => isDifferent(cells, before));
+      samples = [...samples.slice(-STILL_SAMPLES), cells];
+      return { changed: sent.some((before) => isDifferent(cells, before)), moving: samples.some((before) => isDifferent(cells, before)) };
+    },
+    /** The next picture must be a new one. */
+    forget() {
+      score = -1;
+      keptAt = 0;
     },
     /** null until there is a new frame. After the page was in the background, the last one is old. */
     take(): Promise<Blob> | null {
       if (score < 0 || performance.now() - keptAt > 2 * FAST_MS) return null;
       score = -1;
-      sent = [sent[1]!, kept];
+      sent = [...sent.slice(1), kept];
       // Not toBlob: Chrome sometimes holds it back for seconds while a live camera is on the screen.
       return fetch(best.toDataURL("image/jpeg", JPEG_QUALITY)).then((response) => response.blob());
     },
@@ -193,6 +207,8 @@ function visiblePart({ videoWidth, videoHeight, clientWidth, clientHeight }: HTM
 }
 
 const GRID = 12;
+/** The counter is still when it looks the same as in this many samples before, so for 0.3 seconds. */
+const STILL_SAMPLES = 3;
 
 /**
  * Looks at the green channel. Blur makes neighbouring pixels similar, so sharpness adds up their differences.

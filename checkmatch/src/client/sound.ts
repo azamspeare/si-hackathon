@@ -1,8 +1,6 @@
-import type { Result } from "../shared/decide.ts";
-
 let audio: AudioContext | undefined;
 
-/** iPhones allow sound only after a tap, so call this when the person taps "Open camera". */
+/** Browsers allow sound only after a click, so call this on the first one. */
 export function allowSound() {
   // Without this, an iPhone in silent mode stays silent.
   const session = (navigator as { audioSession?: { type: string } }).audioSession;
@@ -12,18 +10,16 @@ export function allowSound() {
 }
 
 type Note = [frequency: number, start: number, length: number];
-/** "seen" is a short click for each tick, so nobody has to look at the phone while packing. */
-const sounds: Record<Result | "seen", { wave: OscillatorType; volume: number; notes: Note[]; vibrate: number[] }> = {
-  seen: { wave: "sine", volume: 0.35, notes: [[880, 0, 0.07], [1319, 0.07, 0.1]], vibrate: [30] },
-  good: { wave: "triangle", volume: 0.6, notes: [[523, 0, 0.14], [659, 0.13, 0.14], [784, 0.26, 0.4]], vibrate: [80] },
-  missing: { wave: "square", volume: 0.5, notes: [[440, 0, 0.22], [330, 0.26, 0.22], [440, 0.52, 0.22], [330, 0.78, 0.4]], vibrate: [300, 100, 300, 100, 300] },
-  check: { wave: "triangle", volume: 0.6, notes: [[587, 0, 0.2]], vibrate: [150] },
-  unseen: { wave: "triangle", volume: 0.5, notes: [[294, 0, 0.25]], vibrate: [150] },
+export type Sound = "red" | "amber" | "green";
+/** Red must be heard in a loud shop. */
+const sounds: Record<Sound, { wave: OscillatorType; volume: number; notes: Note[] }> = {
+  red: { wave: "square", volume: 0.9, notes: [[880, 0, 0.22], [622, 0.26, 0.22], [880, 0.52, 0.22], [622, 0.78, 0.45]] },
+  amber: { wave: "triangle", volume: 0.8, notes: [[587, 0, 0.2], [587, 0.28, 0.2]] },
+  green: { wave: "triangle", volume: 0.6, notes: [[523, 0, 0.14], [659, 0.13, 0.14], [784, 0.26, 0.4]] },
 };
 
-export function play(result: Result | "seen") {
-  const { wave, volume, notes, vibrate } = sounds[result];
-  navigator.vibrate?.(vibrate);
+export function play(sound: Sound) {
+  const { wave, volume, notes } = sounds[sound];
   if (!audio) return;
   void audio.resume();
   for (const [frequency, start, length] of notes) {

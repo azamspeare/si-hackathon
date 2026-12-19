@@ -1,0 +1,148 @@
+import { useEffect, useRef, useState } from "react";
+import { ALIVE, type Problem, ROOM_CODE, type ToCamera } from "../shared/api.ts";
+import { type Look, remember, steady } from "../shared/count.ts";
+import { Langs, useLang } from "./Langs.tsx";
+import { connect } from "./socket.ts";
+import type { Texts } from "./texts.ts";
+import { openCamera, watch } from "./watch.ts";
+
+export function CameraPage() {
+  const { t, lang, setLang } = useLang();
+  const [isOpen, setOpen] = useState(false);
+  const room = new URLSearchParams(location.search).get("room") ?? "";
+  if (isOpen) return <Watching t={t} room={room} onClose={() => setOpen(false)} />;
+
+  const isRoom = ROOM_CODE.test(room);
+  return (
+    <main className="start">
+      <header>
+        <h1>CheckMatch</h1>
+        <Langs lang={lang} onChange={setLang} />
+      </header>
+      <p>{isRoom ? t.privacy : t.noRoom}</p>
+      {isRoom && (
+        <button type="button" className="main" onClick={() => setOpen(true)}>
+          {t.openCamera}
+        </button>
+      )}
+    </main>
+  );
+}
+
+type Status = "opening" | "open" | "denied" | "broken";
+const ALIVE_MS = 1000;
+
+/** The phone above the counter: shows the live picture and sends it to the laptop's room. */
+function Watching({ t, room, onClose }: { t: Texts; room: string; onClose(): void }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [status, setStatus] = useState<Status>("opening");
+  const [isConnected, setConnected] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [recent, setRecent] = useState<Look[]>([]);
+
+  useEffect(() => {
+    let closed = false;
+    let stream: MediaStream | undefined;
+    let stop = () => {};
+    let register = { open: false, check: 0 };
+
+    const socket = connect<ToCamera>(`/api/rooms/${room}/camera`, {
+      message({ open, check }) {
+        register = { open, check };
+        setConnected(open);
+        if (!open) setRecent([]);
+      },
+      lost() {
+        register = { open: false, check: 0 };
+        setConnected(false);
+      },
+    });
+    const isLive = () => stream?.getVideoTracks().some((track) => track.readyState === "live" && !track.muted) && document.visibilityState === "visible";
+    const timer = setInterval(() => isLive() && socket.send(ALIVE), ALIVE_MS);
+    const stopCamera = () => stream?.getTracks().forEach((track) => track.stop());
+
+    (async () => {
+      try {
+        const opened = await openCamera(video.current!);
+        stream = opened;
+        if (closed) return stopCamera();
+        setStatus("open");
+        stop = watch(video.current!, opened.getVideoTracks()[0]!, room, {
+          register: () => register,
+          look: (look) => setRecent((before) => remember(before, look)),
+          problem: setProblem,
+        });
+      } catch (error) {
+        if (!closed) setStatus((error as Error).name === "NotAllowedError" ? "denied" : "broken");
+      }
+    })();
+
+    return () => {
+      closed = true;
+      clearInterval(timer);
+      stop();
+      stopCamera();
+      socket.close();
+    };
+  }, [room]);
+
+  useScreenOn();
+
+  if (status === "denied" || status === "broken") {
+    return (
+      <main className="blocked">
+        <h1>{t[status]}</h1>
+        <ul>
+          {t[`${status}Help`].map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+        <button type="button" className="main" onClick={onClose}>
+          {t.back}
+        </button>
+      </main>
+    );
+  }
+
+  const count = steady(recent, (look) => look.total);
+  const isGood = isConnected && !problem;
+  return (
+    <main className={`camera ${status === "open" && !isGood ? "bad" : ""}`}>
+      <div className="view">
+        <video ref={video} muted playsInline />
+      </div>
+      <section className="card">
+        <p className="state" role="status">
+          {status === "opening" ? t.opening : !isConnected ? t.openRegister : problem ? t.problems[problem] : t.connected}
+        </p>
+        <p className="seen">
+          <span>{t.onCounter}</span>
+          <b>{isGood && count !== null ? count : "–"}</b>
+        </p>
+        <button type="button" className="main" onClick={onClose}>
+          {t.closeCamera}
+        </button>
+      </section>
+    </main>
+  );
+}
+
+/** Keeps the screen on. The browser drops the lock when the page is hidden, so ask again after that. */
+function useScreenOn() {
+  useEffect(() => {
+    let lock: WakeLockSentinel | undefined;
+    let closed = false;
+    async function ask() {
+      if (document.visibilityState !== "visible") return;
+      lock = await navigator.wakeLock?.request("screen").catch(() => undefined);
+      if (closed) void lock?.release();
+    }
+    void ask();
+    document.addEventListener("visibilitychange", ask);
+    return () => {
+      closed = true;
+      document.removeEventListener("visibilitychange", ask);
+      void lock?.release();
+    };
+  }, []);
+}
