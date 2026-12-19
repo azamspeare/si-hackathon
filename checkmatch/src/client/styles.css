@@ -657,10 +657,12 @@ main > header a {
   background: var(--paper);
 }
 
+/* Always room for the longest problem: a higher card would change the picture, and that looks like a new scene. */
 .state {
   display: flex;
   gap: 10px;
   align-items: center;
+  min-height: 58px;
   font-size: 19px;
   font-weight: 700;
   line-height: 1.2;
@@ -677,6 +679,7 @@ main > header a {
 }
 
 .bad .state {
+  font-size: 16px;
   color: var(--red);
 }
 

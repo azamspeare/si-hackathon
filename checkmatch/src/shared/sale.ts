@@ -1,5 +1,5 @@
 import { compare, type Finding, type Product, type Seen } from "./compare.ts";
-import { isSure, type Look, RULES, remember, steady } from "./count.ts";
+import { isFresh, isSure, type Look, RULES, remember, steady } from "./count.ts";
 
 /**
  * One sale: the camera counts first, then the cashier enters the products, and "Pay" compares both.
@@ -51,11 +51,12 @@ export type Event = { now: number } & (
   | { type: "new" }
 );
 
-export const newSale = (now: number): Sale => ({
+/** The last pictures can come from the sale before. Together with one new picture that agrees, they count for this one. */
+export const newSale = (now: number, recent: Look[] = []): Sale => ({
   id: now,
   cart: {},
   total: null,
-  recent: [],
+  recent,
   check: now,
   phase: { name: "entering" },
   caught: null,
@@ -77,13 +78,13 @@ export function step(sale: Sale, event: Event, products: Product[]): Sale {
   const { now } = event;
   switch (event.type) {
     case "new":
-      return newSale(nextCheck(sale, now));
+      return newSale(nextCheck(sale, now), sale.recent);
 
     case "look": {
       // A picture from before this sale shows the products of the last customer.
       if (event.look.check < sale.id) return sale;
       const next = addLook(sale, event.look);
-      if (sale.phase.name === "paid") return next.total?.now === 0 ? newSale(nextCheck(sale, now)) : next;
+      if (sale.phase.name === "paid") return next.total?.now === 0 ? newSale(nextCheck(sale, now), next.recent) : next;
       return settle(next, products, now, true);
     }
 
@@ -122,14 +123,11 @@ function check(sale: Sale, now: number, camera: boolean): Sale {
 function addLook(sale: Sale, look: Look): Sale {
   const recent = remember(sale.recent, look);
   const now = steady(recent, ({ total }) => total);
-  if (now === null) return { ...sale, recent };
+  if (now === null || !isFresh(recent, sale.id)) return { ...sale, recent };
   // Nothing was entered and the counter is empty again: what lay there before doesn't belong to the next customer.
   const isLeft = now === 0 && !inCart(sale);
   return { ...sale, recent, total: { now, max: isLeft ? 0 : Math.max(now, sale.total?.max ?? 0) } };
 }
-
-/** At least one picture was taken after the newest question, and it agrees with the pictures before it. */
-const isFresh = (sale: Sale) => sale.recent.length >= RULES.times && sale.recent.at(-1)!.check >= sale.check;
 
 /**
  * The total is much more reliable than the name of a product. So when the entered products alone make up the total,
@@ -160,7 +158,7 @@ function settle(sale: Sale, products: Product[], now: number, camera: boolean): 
 
 /** null means: the pictures don't say enough yet. No notices means: everything matches. */
 function judge(sale: Sale, products: Product[], isLate: boolean): { level: "red" | "amber"; notices: Notice[] } | null {
-  if (!isFresh(sale) || !sale.total) return null;
+  if (!isFresh(sale.recent, sale.check) || !sale.total) return null;
   const total = steady(sale.recent, (look) => look.total);
   if (total === null) return null;
   if (total < sale.total.max) return { level: "amber", notices: [{ type: "gone", was: sale.total.max, now: total }] };

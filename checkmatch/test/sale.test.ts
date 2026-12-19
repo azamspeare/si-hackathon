@@ -13,10 +13,11 @@ type Counter = Record<string, number | null>;
 
 const sure = (n: number | null): Counted => ({ n, chance: 0.95 });
 const sumOf = (counter: Counter) => Object.values(counter).reduce<number>((sum, n) => sum + (n ?? 0), 0);
-const lookAt = (counter: Counter, check: number, total: number | null = sumOf(counter)): Look => ({
+const lookAt = (counter: Counter, check: number, total: number | null = sumOf(counter), at = 0): Look => ({
   total: sure(total),
   products: Object.fromEntries(products.map(({ id }) => [id, sure(counter[id] === undefined ? 0 : counter[id])])),
   check,
+  at,
 });
 
 /** A shop with a clock. Pictures arrive every 0.4 seconds and know the newest question, like in the app. */
@@ -30,7 +31,7 @@ class Shop {
   see(counter: Counter, times = 1, total?: number | null, check?: number) {
     for (let i = 0; i < times; i++) {
       this.now += 400;
-      this.do({ type: "look", look: lookAt(counter, check ?? this.sale.check, total) });
+      this.do({ type: "look", look: lookAt(counter, check ?? this.sale.check, total, this.now) });
     }
     return this;
   }
@@ -57,7 +58,7 @@ const shop = () => new Shop();
 const ready = () => shop().see(ALL, 3);
 
 describe("steady counts", () => {
-  const totals = (...all: [number | null, number][]) => all.map(([n, chance]): Look => ({ total: { n, chance }, products: {}, check: 1 }));
+  const totals = (...all: [number | null, number][]) => all.map(([n, chance]): Look => ({ total: { n, chance }, products: {}, check: 1, at: 0 }));
   const total = (looks: Look[]) => steady(looks, (look) => look.total);
 
   test("needs the same number in 3 pictures in a row, each sure enough", () => {
@@ -70,6 +71,10 @@ describe("steady counts", () => {
   test("remembers only the last pictures", () => {
     const looks = totals([1, 1], [2, 1], [3, 1], [4, 1]);
     expect(looks.reduce(remember, []).map((look) => look.total.n)).toEqual([2, 3, 4]);
+  });
+  test("an old answer that comes late doesn't push out the newer ones", () => {
+    const [old, ...newer] = totals([3, 1], [4, 1], [4, 1], [4, 1]).map((look, i) => ({ ...look, at: i }));
+    expect(total([...newer, old!].reduce(remember, []))).toBe(4);
   });
   test("the phone may slow down only when everything is steady", () => {
     const look = lookAt(ALL, 1);
@@ -228,6 +233,17 @@ describe("from one sale to the next", () => {
     const old = s.sale.check;
     s.do({ type: "new" });
     expect(s.see(ALL, 5, undefined, old).sale.total).toBe(null);
+  });
+  test("the same products on the counter: one new picture is enough for the next sale", () => {
+    const s = paid().do({ type: "new" });
+    expect(s.sale.total).toBe(null);
+    expect(s.see(ALL).sale.total).toEqual({ now: 4, max: 4 });
+    expect(s.enter("water", "chips", "tea").pay().see(ALL).notices).toEqual([{ type: "not_entered", id: "cola", n: 1, money: 12_000 }]);
+  });
+  test("other products on the counter: the next sale counts from the beginning", () => {
+    const s = paid().do({ type: "new" }).see({ cola: 1 }, 2);
+    expect(s.sale.total).toBe(null);
+    expect(s.see({ cola: 1 }).sale.total).toEqual({ now: 1, max: 1 });
   });
   test("a customer who leaves without buying doesn't disturb the next one", () => {
     const s = ready().see({}, 3).see({ cola: 1 }, 3).enter("cola").pay().see({ cola: 1 });

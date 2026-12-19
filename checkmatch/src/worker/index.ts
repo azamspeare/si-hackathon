@@ -60,6 +60,7 @@ app.get("/rooms/:code/:role{register|camera}", (c) => {
 
 /** One picture from the phone. The laptop gets it together with its count. Nothing is saved. */
 app.post("/rooms/:code/frame", async (c) => {
+  const at = Date.now();
   const check = z.coerce.number().int().min(0).safeParse(c.req.header("x-check"));
   if (!ROOM_CODE.test(c.req.param("code")) || !check.success) return c.json({ error: "Bad request" }, 400);
   const picture = await readPicture(c.req);
@@ -70,7 +71,7 @@ app.post("/rooms/:code/frame", async (c) => {
   if (!products) return c.json({ registerOpen: false } satisfies FrameAnswer);
   try {
     await needBudget(c.env);
-    const look: Look = { ...(await countProducts(c.env.GEMINI_API_KEY, picture, products)), check: check.data };
+    const look: Look = { ...(await countProducts(c.env.GEMINI_API_KEY, picture, products)), check: check.data, at };
     await room.publish({ type: "picture", image: Buffer.from(picture).toString("base64"), look });
     return c.json({ registerOpen: true, look } satisfies FrameAnswer);
   } catch (error) {

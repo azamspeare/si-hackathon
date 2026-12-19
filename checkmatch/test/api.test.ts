@@ -122,7 +122,7 @@ describe("a picture", () => {
     const { sent, headers } = google({ answers: { total: choice({ "2": 0.93, "3": 0.07 }), p_0: choice({ "1": 0.9, "0": 0.1 }), p_1: choice({ more: 0.6, "3": 0.4 }) } });
     const { room, register } = await openShop();
     const response = await call(`/rooms/${room}/frame`, frame());
-    const look = { total: { n: 2, chance: 0.93 }, products: { a: { n: 1, chance: 0.9 }, b: { n: null, chance: 0.6 } }, check: 7 };
+    const look = { total: { n: 2, chance: 0.93 }, products: { a: { n: 1, chance: 0.9 }, b: { n: null, chance: 0.6 } }, check: 7, at: expect.any(Number) };
     expect(await response.json<FrameAnswer>()).toEqual({ registerOpen: true, look });
     expect(await register.next("picture")).toEqual({ type: "picture", image: "/9j/AQ==", look });
 

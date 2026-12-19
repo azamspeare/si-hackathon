@@ -12,6 +12,8 @@ export interface Look {
   products: Record<string, Counted>;
   /** The newest question from the register that the phone knew when it took the picture. */
   check: number;
+  /** When the picture reached our server. */
+  at: number;
 }
 
 /** Set these with the photo test: npm run test:ai */
@@ -25,7 +27,11 @@ export const RULES = {
   cameraMs: 3000,
 };
 
-export const remember = (recent: Look[], look: Look): Look[] => [...recent, look].slice(-RULES.times);
+/** The last pictures, the newest at the end. Several are on the way together, so an older answer can come last. */
+export const remember = (recent: Look[], look: Look): Look[] => [...recent, look].sort((a, b) => a.at - b.at).slice(-RULES.times);
+
+/** At least one of the last pictures was taken after this question. */
+export const isFresh = (recent: Look[], check: number): boolean => recent.some((look) => look.check >= check);
 
 export const isSure = ({ n, chance }: Counted): boolean => n !== null && chance >= RULES.sure;
 

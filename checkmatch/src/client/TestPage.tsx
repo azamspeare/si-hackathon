@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type Look, remember, steady } from "../shared/count.ts";
+import { isFresh, type Look, remember, steady } from "../shared/count.ts";
 import { saveCount } from "./api.ts";
 import { CameraPanel } from "./CameraPanel.tsx";
 import { Langs, useLang } from "./Langs.tsx";
@@ -16,16 +16,15 @@ export function TestPage() {
   const [saved, setSaved] = useState({ right: 0, all: 0 });
 
   const camera = useCamera(room, loadProducts(lang), check, {
-    look: (look) => look.check >= check && setRecent((before) => remember(before, look)),
+    look: (look) => setRecent((before) => remember(before, look)),
     tick: (isOn) => !isOn && setRecent((before) => (before.length ? [] : before)),
   });
-  const count = steady(recent, (look) => look.total);
+  const count = isFresh(recent, check) ? steady(recent, (look) => look.total) : null;
 
   function answer(wasRight: boolean) {
     saveCount({ id: crypto.randomUUID(), place, counted: count!, wasRight });
     setSaved(({ right, all }) => ({ right: right + Number(wasRight), all: all + 1 }));
-    // Counts again from the beginning, so the same answer can't be saved twice.
-    setRecent([]);
+    // Waits for a new picture, so the same answer can't be saved twice.
     setCheck(Date.now());
   }
 

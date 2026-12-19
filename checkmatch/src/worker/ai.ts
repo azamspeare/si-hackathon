@@ -103,7 +103,7 @@ export async function countProducts(
   products: ProductInfo[],
   resolution = RESOLUTION,
   references: ArrayBuffer[] = [],
-): Promise<Omit<Look, "check">> {
+): Promise<Omit<Look, "check" | "at">> {
   const image = (jpeg: ArrayBuffer) => ({ type: "image", mime_type: "image/jpeg", data: Buffer.from(jpeg).toString("base64"), resolution });
   const text = (words: string) => ({ type: "text", text: `\n${words}:\n` });
   const questions = [totalQuestion, ...products.map((product) => productQuestion(product, products))];
