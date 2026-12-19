@@ -11,15 +11,26 @@ export interface ProductInfo {
 /** Why there is no count. Each one has its own text in src/client/texts.ts. */
 export type Problem = "busy" | "limit" | "key" | "location" | "ai" | "offline" | "camera";
 
-/** From the room to the register. A picture and its count always come together. */
+/** Where one product lies in the picture: its top, left, bottom and right, each from 0 to 1. Only for the eye. */
+export interface Box {
+  /** null when the product isn't in the list. */
+  name: string | null;
+  at: [top: number, left: number, bottom: number, right: number];
+}
+
+/** From the room to the register. A picture and its count always come together, and so do boxes and their picture. */
 export type ToRegister =
   | { type: "camera"; on: boolean }
   | { type: "alive" }
   | { type: "picture"; image: string; look: Look }
+  | FromCamera
   | { type: "problem"; problem: Problem };
 
 /** From the room to the phone. A new `check` means: take fresh pictures now. */
 export type ToCamera = { type: "register"; open: boolean; check: number };
+
+/** From the phone to the room. No image means that there is nothing to show any more. */
+export type FromCamera = { type: "boxes"; boxes: Box[]; image: string | null };
 
 /** From the register to the room. */
 export type FromRegister = { type: "products"; products: ProductInfo[] } | { type: "check"; check: number };

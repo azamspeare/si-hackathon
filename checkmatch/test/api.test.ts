@@ -1,6 +1,6 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { CountReport, FrameAnswer, SaleReport, ToCamera, ToRegister } from "../src/shared/api.ts";
+import type { Box, CountReport, FrameAnswer, SaleReport, ToCamera, ToRegister } from "../src/shared/api.ts";
 import { RESOLUTION } from "../src/worker/ai.ts";
 import app from "../src/worker/index.ts";
 
@@ -165,6 +165,73 @@ describe("a picture", () => {
   test("slows down one address", async () => {
     const response = await call(`/rooms/${code()}/frame`, frame(), { LIMIT: { limit: async () => ({ success: false }) } });
     expect(await response.json()).toEqual({ problem: "busy" });
+  });
+});
+
+describe("the boxes", () => {
+  const found = (list: unknown) => ({ steps: [{ type: "thought", signature: "x" }, { type: "model_output", content: [{ type: "text", text: typeof list === "string" ? list : JSON.stringify(list) }] }] });
+  const ask = async (room: string) => (await call(`/rooms/${room}/boxes`, frame())).json<Box[]>();
+
+  test("come with the names from our list, and Google may not keep the picture", async () => {
+    const { sent, headers, fake } = google(found([{ box_2d: [100, 200, 300, 400], product: 1 }, { box_2d: [0, 0, 1000, 500], product: 0 }, { box_2d: [5, 5, 9, 9], product: 99 }]));
+    const { room } = await openShop();
+    expect(await ask(room)).toEqual([
+      { name: "Cola", at: [0.1, 0.2, 0.3, 0.4] },
+      { name: null, at: [0, 0, 1, 0.5] },
+      { name: null, at: [0.005, 0.005, 0.009, 0.009] },
+    ]);
+    expect(fake.mock.calls[0]![0]).toMatch(/\/interactions$/);
+    expect(headers()).toMatchObject({ "x-goog-api-key": "test-key" });
+    expect(sent()).toMatchObject({ model: "gemini-3.5-flash-lite", store: false, input: [{ type: "image", data: "/9j/AQ==" }, { type: "text" }] });
+    expect(sent().input[1].text).toContain("1. Cola (red can)\n2. Water\n");
+  });
+
+  test("broken boxes are left out, and a broken list is an error", async () => {
+    google(found([{ box_2d: [300, 200, 100, 400], product: 1 }, { box_2d: [1, 2, 3], product: 1 }, { box_2d: [0, 0, 2000, 5], product: 1 }, "x", { box_2d: [1, 2, 3, 4], product: 2 }]));
+    const { room } = await openShop();
+    expect(await ask(room)).toEqual([{ name: "Water", at: [0.001, 0.002, 0.003, 0.004] }]);
+    for (const bad of ["no list", "{}", ""]) {
+      google(found(bad));
+      expect((await call(`/rooms/${room}/boxes`, frame())).status).toBe(502);
+    }
+  });
+
+  test("the backup model helps when the first one is busy, but not with a wrong key", async () => {
+    const { room } = await openShop();
+    const models: string[] = [];
+    const answer = (first: Response) =>
+      vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+        const { model, store } = JSON.parse(String(init.body));
+        expect(store).toBe(false);
+        models.push(model);
+        return models.length === 1 ? first : Response.json(found([{ box_2d: [1, 2, 3, 4], product: 1 }]));
+      });
+    answer(Response.json({ error: { code: "service_unavailable", message: "high demand" } }, { status: 503 }));
+    expect(await ask(room)).toHaveLength(1);
+    expect(models).toEqual(["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]);
+    models.length = 0;
+    answer(Response.json({ error: { code: 400, message: "API key not valid" } }, { status: 400 }));
+    expect(await ask(room)).toEqual({ problem: "key" });
+    expect(models).toHaveLength(1);
+  });
+
+  test("without a register nobody asks Google, and only small JPEGs are allowed", async () => {
+    const { fake } = google({});
+    expect(await ask(code())).toEqual([]);
+    const { room } = await openShop();
+    expect((await call(`/rooms/${room}/boxes`, frame(new Uint8Array([1, 2, 3])))).status).toBe(400);
+    expect((await call("/rooms/abc/boxes", frame())).status).toBe(400);
+    expect(fake).not.toHaveBeenCalled();
+  });
+
+  test("go from the phone to the laptop together with their picture, but only when they are in order", async () => {
+    const { register, camera } = await openShop();
+    const good = { type: "boxes", boxes: [{ name: "Cola", at: [0, 0.1, 0.2, 0.3] }, { name: null, at: [0, 0, 1, 1] }], image: "/9j/AQ==" };
+    for (const bad of [{ ...good, image: '"><script>' }, { ...good, boxes: [{ name: "x", at: [0, 0, 2, 1] }] }, { ...good, boxes: "x" }, { type: "products", products: [] }]) camera.say(bad);
+    camera.say(good);
+    expect(await register.next("boxes")).toEqual(good);
+    camera.say({ type: "boxes", boxes: [], image: null });
+    expect(await register.next("boxes")).toEqual({ type: "boxes", boxes: [], image: null });
   });
 });
 

@@ -1,9 +1,10 @@
 import { Buffer } from "node:buffer";
-import { Hono } from "hono";
+import { Hono, type HonoRequest } from "hono";
 import { z } from "zod";
-import { type CountReport, type FrameAnswer, type Problem, ROOM_CODE, type SaleReport, type Stats } from "../shared/api.ts";
+import { type Box, type CountReport, type FrameAnswer, type Problem, ROOM_CODE, type SaleReport, type Stats } from "../shared/api.ts";
 import type { Look } from "../shared/count.ts";
 import { AiError, countProducts, ping } from "./ai.ts";
+import { findProducts } from "./boxes.ts";
 import { hasBudget } from "./budget.ts";
 
 export { Room } from "./room.ts";
@@ -61,9 +62,8 @@ app.get("/rooms/:code/:role{register|camera}", (c) => {
 app.post("/rooms/:code/frame", async (c) => {
   const check = z.coerce.number().int().min(0).safeParse(c.req.header("x-check"));
   if (!ROOM_CODE.test(c.req.param("code")) || !check.success) return c.json({ error: "Bad request" }, 400);
-  if (Number(c.req.header("content-length")) > MAX_PICTURE_BYTES) return c.json({ error: "Picture too big" }, 400);
-  const picture = await c.req.arrayBuffer();
-  if (!isJpeg(picture) || picture.byteLength > MAX_PICTURE_BYTES) return c.json({ error: "Not a JPEG, or too big" }, 400);
+  const picture = await readPicture(c.req);
+  if (!picture) return c.json({ error: "Not a JPEG, or too big" }, 400);
 
   const room = roomOf(c.env, c.req.param("code"));
   const products = await room.products();
@@ -77,6 +77,17 @@ app.post("/rooms/:code/frame", async (c) => {
     await room.publish({ type: "problem", problem: error instanceof AiError ? error.problem : "ai" });
     throw error;
   }
+});
+
+/** Where the products lie in one picture. Only the phone gets the answer, because only it knows if that's still true. */
+app.post("/rooms/:code/boxes", async (c) => {
+  if (!ROOM_CODE.test(c.req.param("code"))) return c.json({ error: "Bad request" }, 400);
+  const picture = await readPicture(c.req);
+  if (!picture) return c.json({ error: "Not a JPEG, or too big" }, 400);
+  const products = await roomOf(c.env, c.req.param("code")).products();
+  if (!products) return c.json([] satisfies Box[]);
+  await needBudget(c.env);
+  return c.json(await findProducts(c.env.GEMINI_API_KEY, picture, products));
 });
 
 app.post("/sales", async (c) => {
@@ -117,9 +128,12 @@ async function needBudget(env: Env) {
   if (!(await hasBudget(env))) throw new AiError("limit", "MAX_AI_CALLS_PER_DAY reached");
 }
 
-function isJpeg(picture: ArrayBuffer) {
+/** null when it isn't a JPEG, or too big. */
+async function readPicture(request: HonoRequest): Promise<ArrayBuffer | null> {
+  if (Number(request.header("content-length")) > MAX_PICTURE_BYTES) return null;
+  const picture = await request.arrayBuffer();
   const [a, b, c] = new Uint8Array(picture.slice(0, 3));
-  return a === 0xff && b === 0xd8 && c === 0xff;
+  return a === 0xff && b === 0xd8 && c === 0xff && picture.byteLength <= MAX_PICTURE_BYTES ? picture : null;
 }
 
 export default app;

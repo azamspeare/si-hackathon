@@ -39,6 +39,7 @@ const en = {
   scan: "Scan with your phone to connect the camera",
   waitingForPicture: "The phone is connected. Open the camera on it",
   picture: "Picture from the camera",
+  notInList: "Not in the list",
 
   openCamera: "Open camera",
   closeCamera: "Close camera",
@@ -137,6 +138,7 @@ const uz: Texts = {
   scan: "Kamerani ulash uchun telefoningiz bilan skanerlang",
   waitingForPicture: "Telefon ulandi. Unda kamerani oching",
   picture: "Kameradagi rasm",
+  notInList: "Ro‘yxatda yo‘q",
 
   openCamera: "Kamerani ochish",
   closeCamera: "Kamerani yopish",
@@ -233,6 +235,7 @@ const ru: Texts = {
   scan: "Отсканируйте телефоном, чтобы подключить камеру",
   waitingForPicture: "Телефон подключён. Откройте на нём камеру",
   picture: "Изображение с камеры",
+  notInList: "Нет в списке",
 
   openCamera: "Открыть камеру",
   closeCamera: "Закрыть камеру",

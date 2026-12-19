@@ -1,13 +1,19 @@
 import { QRCodeSVG } from "qrcode.react";
+import { type CSSProperties, useState } from "react";
+import { Boxes } from "./Boxes.tsx";
 import type { Texts } from "./texts.ts";
 import type { Camera } from "./useCamera.ts";
 
-/** The picture that belongs to the count. Without an open camera: the QR code that connects a phone. A click opens the same page here. */
+/** The newest picture, with a frame around every product. Without an open camera: the QR code that connects a phone. A click opens the same page here. */
 export function CameraPanel({ t, room, camera }: { t: Texts; room: string; camera: Camera }) {
+  const [ratio, setRatio] = useState(3 / 4);
   if (camera.on && camera.image) {
     return (
       <div className="picture">
-        <img src={camera.image} alt={t.picture} />
+        <div className="shot" style={{ "--ratio": ratio } as CSSProperties}>
+          <img src={camera.image} alt={t.picture} onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => setRatio(naturalWidth / naturalHeight)} />
+          <Boxes t={t} boxes={camera.boxes} />
+        </div>
         {camera.problem && <p className="problem">{t.problems[camera.problem]}</p>}
       </div>
     );

@@ -4,7 +4,7 @@ import type { Problem, ProductInfo } from "../shared/api.ts";
 import type { Counted, Look } from "../shared/count.ts";
 
 /** Gemini Decision 2 answers fixed questions with probabilities: https://aistudio.google.com/docs/decisions-api */
-const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/decisions";
+const GOOGLE = "https://generativelanguage.googleapis.com/v1beta";
 const MODEL = "gemini-decision-2";
 const TIMEOUT_MS = 4000;
 
@@ -49,14 +49,15 @@ const Reply = z.object({ answers: z.record(z.string(), z.unknown()) });
 const Answer = z.object({ probabilities: z.record(z.string(), z.number().min(0).max(1)) });
 const Failure = z.object({ error: z.object({ code: z.union([z.string(), z.number()]), message: z.string() }) });
 
-async function ask(key: string | undefined, input: unknown, questions: object) {
+/** Sends one request to Google. Every failure becomes a problem that we can explain to a person. */
+export async function askGoogle(key: string | undefined, path: "decisions" | "interactions", question: object, timeoutMs: number): Promise<unknown> {
   if (!key) throw new AiError("key", "GEMINI_API_KEY is not set");
 
-  const response = await fetch(ENDPOINT, {
+  const response = await fetch(`${GOOGLE}/${path}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({ model: MODEL, input, questions }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    body: JSON.stringify(question),
+    signal: AbortSignal.timeout(timeoutMs),
   }).catch((error: Error) => {
     throw new AiError("ai", error.name);
   });
@@ -66,7 +67,11 @@ async function ask(key: string | undefined, input: unknown, questions: object) {
     const { code = "", message = "" } = Failure.safeParse(body).data?.error ?? {};
     throw new AiError(problemOf(response.status, message), `${response.status} ${code}`);
   }
-  const reply = Reply.safeParse(body);
+  return body;
+}
+
+async function ask(key: string | undefined, input: unknown, questions: object) {
+  const reply = Reply.safeParse(await askGoogle(key, "decisions", { model: MODEL, input, questions }, TIMEOUT_MS));
   if (!reply.success) throw new AiError("ai", "Unexpected answer format");
   return reply.data.answers;
 }

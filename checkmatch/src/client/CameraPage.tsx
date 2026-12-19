@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ALIVE, type Problem, ROOM_CODE, type ToCamera } from "../shared/api.ts";
 import { type Look, remember, steady } from "../shared/count.ts";
+import { Boxes } from "./Boxes.tsx";
+import { NO_BOXES } from "./boxes.ts";
 import { Langs, useLang } from "./Langs.tsx";
 import { connect } from "./socket.ts";
 import type { Texts } from "./texts.ts";
@@ -39,18 +41,23 @@ function Watching({ t, room, onClose }: { t: Texts; room: string; onClose(): voi
   const [isConnected, setConnected] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [recent, setRecent] = useState<Look[]>([]);
+  const [found, setFound] = useState(NO_BOXES);
 
   useEffect(() => {
     let closed = false;
     let stream: MediaStream | undefined;
     let stop = () => {};
     let register = { open: false, check: 0 };
+    let boxes = NO_BOXES;
+    const sendBoxes = () => socket.send({ type: "boxes", ...boxes });
 
     const socket = connect<ToCamera>(`/api/rooms/${room}/camera`, {
       message({ open, check }) {
         register = { open, check };
         setConnected(open);
         if (!open) setRecent([]);
+        // Maybe the laptop was just opened again and doesn't have them.
+        else if (boxes.image) sendBoxes();
       },
       lost() {
         register = { open: false, check: 0 };
@@ -70,6 +77,11 @@ function Watching({ t, room, onClose }: { t: Texts; room: string; onClose(): voi
         stop = watch(video.current!, opened.getVideoTracks()[0]!, room, {
           register: () => register,
           look: (look) => setRecent((before) => remember(before, look)),
+          boxes: (next) => {
+            boxes = next;
+            setFound(next);
+            sendBoxes();
+          },
           problem: setProblem,
         });
       } catch (error) {
@@ -110,6 +122,7 @@ function Watching({ t, room, onClose }: { t: Texts; room: string; onClose(): voi
     <main className={`camera ${status === "open" && !isGood ? "bad" : ""}`}>
       <div className="view">
         <video ref={video} muted playsInline />
+        <Boxes t={t} boxes={found.boxes} />
       </div>
       <section className="card">
         <p className="state" role="status">

@@ -1,6 +1,8 @@
-import type { CountReport, FrameAnswer, Problem, SaleReport, Stats } from "../shared/api.ts";
+import type { Box, CountReport, FrameAnswer, Problem, SaleReport, Stats } from "../shared/api.ts";
 
 const TIMEOUT_MS = 4500;
+/** Long enough for the first model and the backup. */
+const BOXES_TIMEOUT_MS = 11_000;
 
 export class WatchError extends Error {
   readonly problem: Problem;
@@ -23,6 +25,14 @@ export async function sendFrame(room: string, check: number, picture: Blob): Pro
   const answer = await response.json().catch(() => ({}));
   if (!response.ok) throw new WatchError(answer.problem ?? "ai");
   return answer;
+}
+
+/** Asks where the products lie in this picture (base64). */
+export async function findBoxes(room: string, image: string): Promise<Box[]> {
+  const body = await (await fetch(`data:image/jpeg;base64,${image}`)).blob();
+  const response = await fetch(`/api/rooms/${room}/boxes`, { method: "POST", body, signal: AbortSignal.timeout(BOXES_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(String(response.status));
+  return response.json();
 }
 
 /** Nobody has to wait for this, and the cashier can't fix it if it fails. */

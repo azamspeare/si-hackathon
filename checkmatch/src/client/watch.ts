@@ -1,6 +1,8 @@
 import type { Problem } from "../shared/api.ts";
-import { isSteady, type Look, RULES, remember } from "../shared/count.ts";
+import { isSteady, type Look, RULES, remember, steady } from "../shared/count.ts";
 import { sendFrame, WatchError } from "./api.ts";
+import { type Boxes, boxFinder } from "./boxes.ts";
+import { isDifferent, measure } from "./scene.ts";
 
 /**
  * Sends pictures to the AI: at once when the register asks, fast while something changes, slowly while nothing does.
@@ -51,6 +53,8 @@ interface Events {
   /** What the register wants now. Without an open register nobody needs pictures. */
   register(): { open: boolean; check: number };
   look(look: Look): void;
+  /** Where the products lie now. */
+  boxes(found: Boxes): void;
   /** null means that watching works again. */
   problem(problem: Problem | null): void;
 }
@@ -68,6 +72,7 @@ export async function openCamera(video: HTMLVideoElement): Promise<MediaStream> 
 /** Starts watching. The returned function stops it. */
 export function watch(video: HTMLVideoElement, track: MediaStreamTrack, room: string, on: Events) {
   const camera = sharpest(video);
+  const finder = boxFinder(room, on.boxes);
   let recent: Look[] = [];
   let check = -1;
   /** How many pictures were sent for the newest question. */
@@ -106,12 +111,16 @@ export function watch(video: HTMLVideoElement, track: MediaStreamTrack, room: st
   const timer = setInterval(() => {
     refillBudget();
     // A stopped camera keeps its last frame. Never send that one again.
-    if (track.readyState !== "live" || track.muted) return failed("camera");
+    if (track.readyState !== "live" || track.muted) {
+      finder.clear();
+      return failed("camera");
+    }
 
     const register = on.register();
     if (!register.open) {
       recent = [];
       lastAnswer = performance.now();
+      finder.clear();
       return;
     }
     if (register.check !== check) {
@@ -121,7 +130,8 @@ export function watch(video: HTMLVideoElement, track: MediaStreamTrack, room: st
       camera.forget();
     }
 
-    const { changed, moving } = camera.sample();
+    const { changed, moving, cells } = camera.sample();
+    if (cells.length) finder.update(cells, moving, steady(recent, (look) => look.total), camera.picture);
     const reason: Reason = asked < RULES.times ? "asked" : changed || !isSteady(recent) ? "changed" : "calm";
     const isFirst = asked === 0 && !pause;
     const rest = pause || (reason === "calm" ? SLOW_MS : reason === "changed" && moving ? MOVING_MS : FAST_MS);
@@ -133,16 +143,19 @@ export function watch(video: HTMLVideoElement, track: MediaStreamTrack, room: st
 
     const picture = camera.take();
     if (!picture) return;
+    // Not toBlob: Chrome sometimes holds it back for seconds while a live camera is on the screen.
+    const blob = fetch(`data:image/jpeg;base64,${picture}`).then((response) => response.blob());
     sentAt = performance.now();
     budget -= cost;
     asked++;
     onTheWay++;
-    Promise.race([send(picture, check), sleep(TOO_LONG_MS)]).then(() => onTheWay--);
+    Promise.race([send(blob, check), sleep(TOO_LONG_MS)]).then(() => onTheWay--);
   }, SAMPLE_MS);
 
   return function stop() {
     clearInterval(timer);
     finished = true;
+    finder.stop();
   };
 }
 
@@ -168,10 +181,16 @@ function sharpest(video: HTMLVideoElement) {
     context.drawImage(video, x, y, width, height, 0, 0, w, h);
   }
 
+  /** null until there is a new frame. After the page was in the background, the last one is old. */
+  function picture(): string | null {
+    if (score < 0 || performance.now() - keptAt > 2 * FAST_MS) return null;
+    return best.toDataURL("image/jpeg", JPEG_QUALITY).split(",")[1] ?? null;
+  }
+
   return {
     /** Looks at the video now. `changed` means that this wasn't sent 3 times yet. */
-    sample(): { changed: boolean; moving: boolean } {
-      if (!video.videoWidth || !video.clientWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return { changed: false, moving: false };
+    sample(): { changed: boolean; moving: boolean; cells: number[] } {
+      if (!video.videoWidth || !video.clientWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return { changed: false, moving: false, cells: [] };
       copy(small, smallContext, 160);
       const { sharpness, cells } = measure(smallContext.getImageData(0, 0, small.width, small.height));
       if (sharpness > score || performance.now() - keptAt > FAST_MS || isDifferent(cells, kept)) {
@@ -181,21 +200,22 @@ function sharpest(video: HTMLVideoElement) {
         keptAt = performance.now();
       }
       samples = [...samples.slice(-STILL_SAMPLES), cells];
-      return { changed: sent.some((before) => isDifferent(cells, before)), moving: samples.some((before) => isDifferent(cells, before)) };
+      return { changed: sent.some((before) => isDifferent(cells, before)), moving: samples.some((before) => isDifferent(cells, before)), cells };
     },
     /** The next picture must be a new one. */
     forget() {
       score = -1;
       keptAt = 0;
     },
-    /** null until there is a new frame. After the page was in the background, the last one is old. */
-    take(): Promise<Blob> | null {
-      if (score < 0 || performance.now() - keptAt > 2 * FAST_MS) return null;
+    /** The sharpest new picture in base64, for the count. The next one will be another one. */
+    take(): string | null {
+      const image = picture();
+      if (!image) return null;
       score = -1;
       sent = [...sent.slice(1), kept];
-      // Not toBlob: Chrome sometimes holds it back for seconds while a live camera is on the screen.
-      return fetch(best.toDataURL("image/jpeg", JPEG_QUALITY)).then((response) => response.blob());
+      return image;
     },
+    picture,
   };
 }
 
@@ -206,34 +226,7 @@ function visiblePart({ videoWidth, videoHeight, clientWidth, clientHeight }: HTM
   return [(videoWidth - width) / 2, (videoHeight - height) / 2, width, height] as const;
 }
 
-const GRID = 12;
 /** The counter is still when it looks the same as in this many samples before, so for 0.3 seconds. */
 const STILL_SAMPLES = 3;
-
-/**
- * Looks at the green channel. Blur makes neighbouring pixels similar, so sharpness adds up their differences.
- * cells is the average light in each of 12 x 12 parts, to notice when something moves.
- */
-function measure({ data, width, height }: ImageData) {
-  const cells = new Array<number>(GRID * GRID).fill(0);
-  let sharpness = 0;
-  for (let y = 0; y < height - 1; y++) {
-    for (let x = 0; x < width - 1; x++) {
-      const i = (y * width + x) * 4 + 1;
-      sharpness += (data[i]! - data[i + 4]!) ** 2 + (data[i]! - data[i + width * 4]!) ** 2;
-      cells[Math.floor((y * GRID) / height) * GRID + Math.floor((x * GRID) / width)]! += data[i]!;
-    }
-  }
-  return { sharpness, cells: cells.map((sum) => (sum * GRID * GRID) / (width * height)) };
-}
-
-/** A small shake changes every part a little. A new thing changes one part a lot. */
-function isDifferent(now: number[], before: number[]): boolean {
-  const MUCH = 18;
-  if (now.length !== before.length) return true;
-  // The camera changes its brightness all the time, so compare without the common part.
-  const common = now.reduce((sum, light, i) => sum + light - before[i]!, 0) / now.length;
-  return now.some((light, i) => Math.abs(light - before[i]! - common) > MUCH);
-}
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

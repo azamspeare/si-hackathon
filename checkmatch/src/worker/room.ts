@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
-import { ALIVE, type FromRegister, PING, PONG, type ProductInfo, type ToCamera, type ToRegister } from "../shared/api.ts";
+import { ALIVE, type FromCamera, type FromRegister, PING, PONG, type ProductInfo, type ToCamera, type ToRegister } from "../shared/api.ts";
 
 export type Role = "register" | "camera";
 
@@ -13,6 +13,13 @@ const Message = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("check"), check: z.int().min(0) }),
 ]) satisfies z.ZodType<FromRegister, unknown>;
+
+const part = z.number().min(0).max(1);
+const FoundBoxes = z.object({
+  type: z.literal("boxes"),
+  boxes: z.array(z.object({ name: text(40).nullable(), at: z.tuple([part, part, part, part]) })).max(20),
+  image: z.base64().max(500_000).nullable(),
+}) satisfies z.ZodType<FromCamera, unknown>;
 
 /** Connects one laptop with one phone. It sleeps between messages, so everything it must know is in its storage. */
 export class Room extends DurableObject<Env> {
@@ -37,7 +44,9 @@ export class Room extends DurableObject<Env> {
   override async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer) {
     if (typeof data !== "string") return;
     if (this.ctx.getTags(socket).includes("camera")) {
-      if (data === ALIVE) this.tell("register", { type: "alive" });
+      if (data === ALIVE) return this.tell("register", { type: "alive" });
+      const found = FoundBoxes.safeParse(parseJson(data)).data;
+      if (found) this.tell("register", found);
       return;
     }
     const message = Message.safeParse(parseJson(data)).data;

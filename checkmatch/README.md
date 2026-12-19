@@ -40,6 +40,7 @@ The first time online: `npm run db:remote`, `npm run deploy`, `npx wrangler secr
 | `src/shared/count.ts` | Decides when a count is steady. All limits are in `RULES` |
 | `src/shared/sale.ts` | One sale from the first product to the payment, and every warning |
 | `src/worker/ai.ts` | The questions to Gemini Decision 2 |
+| `src/worker/boxes.ts`, `src/client/boxes.ts` | The frames with names around the products. Only for the eye |
 | `src/worker/room.ts` | Connects the laptop with the phone |
 | `src/client/watch.ts` | Decides when the phone sends a picture. `TOKENS_PER_MINUTE` sets the speed |
 | `src/client/texts.ts` | All texts in Uzbek, Russian and English |
@@ -64,6 +65,17 @@ Measured on 19 December 2026 with a free Gemini key. The photos are from a resea
 | Right | 102 of 106 | 49 of 49 | 15 of 19 | 36 of 36 |
 
 The wrong "two" is mostly one product that lies once on its front and once on its back.
+
+**Frames around the products, 30 photos with 195 products**
+
+| What draws the frames | Found | Too many | Right name | Time, middle |
+|---|---|---|---|---|
+| **Gemini 3.5 Flash-Lite (the app)** | **193** | **0** | **188** | 2.9 s |
+| Gemini 3.1 Flash-Lite (the backup) | 194 | 0 | 186 | 2.5 s |
+| OWLv2 on the device, 163 MB | 171 | 9 | not measured | not measured |
+| D-FINE small on the device, 42 MB | 120 | 15 | has no names | not measured |
+
+In the app the frames came 1.6 to 3.4 seconds after the products were put down. They stay while a hand shakes a little (0.8 % of the picture), but not with 1.6 % or more. So put the phone on a stand.
 
 **Whole sales in the real app with the real AI: 8 photos, 3 sales with each**
 
@@ -95,6 +107,14 @@ The wrong "two" is mostly one product that lies once on its front and once on it
 - Up to 3 pictures are on the way together, because a steady count needs 3. While nothing changes there is one every 2 seconds, and while a hand moves the phone waits.
 - The phone says "alive" every second. If that stops for 3 seconds, the laptop says "The camera isn't connected". Waiting for an answer of the AI would be wrong, because it sometimes takes longer than 3 seconds.
 - Every question about a product also names the other products. Without them the AI took one product for another more than twice as often.
+
+**Frames with names**
+
+- PRODUCT.md only has Gemini Decision 2, but that one can't say where something is. So a second Gemini model draws the frames. It has its own limit, and a backup model when it's busy.
+- The count and the warnings never use the frames. So a frame can have a wrong name while the count is right, and the other way round.
+- Google keeps pictures for this model by default. The app always sends `store: false`, and a test checks it.
+- The frames and their picture come to the laptop together, and they disappear as soon as something moves. So they are never around the wrong thing.
+- If Google has no time, there are no frames for a while, and no error message.
 
 **Other**
 
