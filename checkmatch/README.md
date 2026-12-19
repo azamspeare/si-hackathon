@@ -98,8 +98,8 @@ In the app the frames came 1.6 to 3.4 seconds after the products were put down. 
 - Our goal is a warning in under 3 seconds. After 3 seconds without a clear picture the warning is amber.
 - With one reference photo of each product, 4 of 6 photos were completely right instead of 1 of 6. But the total was right in 5 instead of 6, and an answer took 1.6 s instead of 0.8 s. The app doesn't use them yet. Decide with `npm run test:ai -- --compare` and our own products.
 - With 8 products the AI couldn't decide between 7 and 8. So the demo should have 4 to 6 products with space between them.
-- A picture with 6 products costs about 2,050 tokens. A free key allows 50,000 a minute, so about 23 pictures. A sale needs 3 to 6 pictures when new products are put down, and 2 when the same products stay on the counter.
-- With the real AI and a free key, 5 sales without a break were right. Then the limit was empty, and the next 2 were amber. A person is slower than this test, but for a shop, or a demo where many people try it, turn on billing.
+- A picture with 6 products costs about 2,050 tokens. A free key allows 50,000 a minute, so about 23 pictures. A sale needs about 4 to 7 pictures when new products are put down, and 2 to 4 when the same products stay on the counter.
+- With the real AI and a free key, 4 sales without a break were right. Then the limit was empty, and the next 2 were amber. A person is slower than this test, but for a shop, or a demo where many people try it, turn on billing.
 
 ## Decisions that differ from PRODUCT.md, or that it left open
 
