@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Box, Problem, ProductInfo, ToRegister } from "../shared/api.ts";
-import { type Counter, RULES, sureOf } from "../shared/count.ts";
+import { type Counter, RULES, totalOf } from "../shared/count.ts";
 import { connect } from "./socket.ts";
 
 export interface Camera {
@@ -73,7 +73,7 @@ export function useCamera(room: string, products: ProductInfo[], check: number, 
         if (at < newest || (savedAt !== null && at !== savedAt)) return;
         newest = at;
         image = message.image;
-        change({ image: dataUrl(image), total: sureOf(message.look.total), problem: null });
+        change({ image: dataUrl(image), total: totalOf(message.look), problem: null });
       },
     });
     socket.current = connection;

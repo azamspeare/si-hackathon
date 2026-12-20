@@ -11,10 +11,9 @@ export interface ProductInfo {
 /** Why there is no count. Each one has its own text in src/client/texts.ts. */
 export type Problem = "busy" | "limit" | "key" | "location" | "ai" | "offline" | "camera";
 
-/** Where one product lies in the picture: its top, left, bottom and right, each from 0 to 1. Only for the eye. */
+/** Where one product from the list lies in the picture: its top, left, bottom and right, each from 0 to 1. Only for the eye. */
 export interface Box {
-  /** null when the product isn't in the list. */
-  name: string | null;
+  name: string;
   at: [top: number, left: number, bottom: number, right: number];
 }
 

@@ -8,10 +8,10 @@ import type { Counter } from "./count.ts";
 
 /** What is said to the cashier. */
 export type Notice =
-  | Exclude<Finding, { type: "unsure" }>
+  | Extract<Finding, { type: "over" | "not_entered" }>
   /** The total is right, but one product looks like another. Nobody is blamed, because the AI can mix them up. */
   | { type: "mixed"; entered: string[]; seen: string[] }
-  /** The total is clear, but not which products they are. Maybe they aren't in the list. */
+  /** The total is clear, but not which products they are. */
   | { type: "not_recognised" }
   /** "Pay" came before "Done" on the phone. */
   | { type: "not_counted" };
@@ -41,6 +41,9 @@ export type Event =
   | { type: "set"; id: string; qty: number }
   | { type: "pay" }
   | { type: "fix"; notice: Extract<Notice, { type: "over" | "not_entered" }> }
+  /** Closes the warning. The register and the count stay, so "Pay" compares them again. */
+  | { type: "back" }
+  /** Asks the phone for a new count. */
   | { type: "again" }
   | { type: "keep" }
   | { type: "new" };
@@ -69,8 +72,12 @@ export function step(sale: Sale, event: Event, products: Product[]): Sale {
       return counter ? settle(next, products) : { ...next, phase: { name: "entering" } };
     }
 
-    case "set":
-      return phase.name === "paid" ? sale : { ...setQty(sale, event.id, event.qty), phase: { name: "entering" } };
+    case "set": {
+      if (phase.name === "paid") return sale;
+      // Correcting the register by hand after a red warning is as good as the button for it.
+      const answer = sale.answer ?? (sale.caught && sale.caught !== "unsure" ? "fixed" : null);
+      return { ...setQty(sale, event.id, event.qty), answer, phase: { name: "entering" } };
+    }
 
     case "pay":
       return phase.name === "entering" && inCart(sale) ? settle(sale, products) : sale;
@@ -84,10 +91,11 @@ export function step(sale: Sale, event: Event, products: Product[]): Sale {
       return inCart(fixed) ? settle(fixed, products) : { ...fixed, phase: { name: "entering" } };
     }
 
+    case "back":
+      return phase.name === "warning" ? { ...sale, phase: { name: "entering" } } : sale;
+
     case "again":
-      if (phase.name !== "warning") return sale;
-      // Without a counter the phone is still counting, so don't disturb it with a new question.
-      return { ...sale, check: sale.check + Number(sale.counter !== null), counter: null, answer: "again", phase: { name: "entering" } };
+      return phase.name === "warning" ? { ...sale, check: sale.check + 1, counter: null, answer: "again", phase: { name: "entering" } } : sale;
 
     case "keep":
       return phase.name === "warning" ? { ...sale, answer: "kept", phase: { name: "paid", matched: false } } : sale;
@@ -105,33 +113,33 @@ function settle(sale: Sale, products: Product[]): Sale {
 }
 
 /** No notices means: everything matches. */
-function judge(sale: Sale, { total, products: counted }: Counter, products: Product[]): { level: "red" | "amber"; notices: Notice[] } {
+function judge(sale: Sale, { total, products: counted, others }: Counter, products: Product[]): { level: "red" | "amber"; notices: Notice[] } {
   const unclear: { level: "amber"; notices: Notice[] } = { level: "amber", notices: [{ type: "not_recognised" }] };
 
   // The AI must be sure about the entered products. It may doubt another one, as long as the rest makes up the total without it.
   const seen: Record<string, Seen> = {};
-  let hasDoubt = false;
   for (const { id } of products) {
     const n = counted[id] ?? null;
     if (n !== null) seen[id] = { now: n, max: n };
     else if (sale.cart[id]) return unclear;
-    else hasDoubt = true;
   }
   const findings = compare({ products, cart: sale.cart, seen: withoutImagined(sale.cart, seen, total), total: { now: total, max: total }, atPay: true });
 
-  const notices = findings.filter((finding) => finding.type !== "unsure");
-  if (notices.length < findings.length || (hasDoubt && notices.some(({ type }) => type === "unknown"))) return unclear;
+  // Things from outside the list aren't in the total. So "unknown" can only be a product that the AI isn't sure about.
+  const notices = findings.filter((finding) => finding.type === "over" || finding.type === "not_entered");
+  if (notices.length < findings.length) return unclear;
 
   const over = notices.filter((notice) => notice.type === "over");
   const missing = notices.filter((notice) => notice.type === "not_entered");
   if (over.length && missing.length && inCart(sale) === total) {
     return { level: "amber", notices: [{ type: "mixed", entered: over.map(({ id }) => id), seen: missing.map(({ id }) => id) }] };
   }
-  return { level: over.length || missing.length ? "red" : "amber", notices };
+  // Maybe one of the other things is the product that seems to be entered too often. So say what differs, but blame nobody.
+  return { level: over.length && others ? "amber" : "red", notices };
 }
 
 /**
- * The total is much more reliable than the name of a product. So when the entered products alone make up the total,
+ * The number of products is much more reliable than their names. So when the entered products alone make up the total,
  * there is no place for another one, and the AI only imagined it.
  */
 function withoutImagined(cart: Sale["cart"], seen: Record<string, Seen>, total: number): Record<string, Seen> {

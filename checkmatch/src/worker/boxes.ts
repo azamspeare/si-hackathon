@@ -53,9 +53,11 @@ export async function findProducts(key: string | undefined, picture: ArrayBuffer
     if (error instanceof AiError && (error.problem === "busy" || error.problem === "ai")) return ask(MODELS.backup);
     throw error;
   });
-  return read(reply).flatMap(({ box_2d: [top, left, bottom, right], product }) =>
-    bottom > top && right > left ? [{ name: products[product - 1]?.name ?? null, at: [top / 1000, left / 1000, bottom / 1000, right / 1000] }] : [],
-  );
+  return read(reply).flatMap(({ box_2d: [top, left, bottom, right], product }) => {
+    // Things from outside the list don't count, so they get no frame.
+    const name = products[product - 1]?.name;
+    return name && bottom > top && right > left ? [{ name, at: [top / 1000, left / 1000, bottom / 1000, right / 1000] }] : [];
+  });
 }
 
 /** The last text in the answer is the list. A broken box is left out. */

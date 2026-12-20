@@ -34,9 +34,11 @@ The first time online: `npm run db:remote`, `npm run deploy`, `npx wrangler secr
 
 ## One sale
 
-1. The customer puts the products down. Point the phone at them and tap **Done**. The AI counts exactly this picture, and the phone says "Saved. Put the phone down".
+1. The customer puts the products down. Point the phone at them and tap **Done**. The AI counts the products from the list in exactly this picture, and the phone says "Saved. Put the phone down". Other things, like a cup, don't count.
 2. The cashier enters the products. Nothing is said about the register yet.
 3. **Pay** compares the register with the saved count at once. Green: everything matches. Red: not entered, or entered too often.
+
+A warning has a way **Back**: the register and the saved count stay, so the cashier can correct something and **Pay** compares again at once.
 
 **New sale** brings the phone back to its live picture. **Count again** does the same without emptying the register.
 
@@ -87,7 +89,16 @@ The wrong "two" is mostly one product that lies once on its front and once on it
 
 In the app the frames came 1.6 to 3.4 seconds after the products were put down. When the phone shakes in a hand, the frames follow the products. In a test with up to 4 % of the picture to each side they never disappeared, and were 1 to 4 px from the right place. A stand is still better, because the pictures are sharper.
 
-**Is one picture enough?** One real answer for each of the 30 photos, compared with an honest sale, with every product left out once, and with every product entered once too often:
+**A cup and an open candy next to Cola, Mars and Orbit**, with the picture of a real table as a shaking phone camera and the real AI:
+
+| What counts | Saved 3 | Saved 4 | "Try again" |
+|---|---|---|---|
+| Everything on the table (before) | 0 of 4 | 2 | 2 |
+| **Only products from the list (the app)** | **10 of 10** | 0 | 0 |
+
+The AI was 94 to 99 % sure about each of the three products, but could never decide if the cup and the candy are products. Its total jumped between 4 and 5.
+
+**Is one picture enough?** Measured when everything on the table still counted. One real answer for each of the 30 photos, compared with an honest sale, with every product left out once, and with every product entered once too often:
 
 | Sale | Right result | Amber | "Try again" on the phone | Wrong result |
 |---|---|---|---|---|
@@ -111,7 +122,11 @@ In the app the frames came 1.6 to 3.4 seconds after the products were put down. 
 - The laptop gives every sale a number, and the phone sends it back with its count. So a late count can never land in the next sale.
 - **Pay** before **Done** is amber: "The count isn't saved yet". The result comes by itself after **Done**.
 - If the total is right but one product looks like another, the warning is amber: "Check by hand: Tea or Water?". The AI can mix them up, and a mistake must not accuse an honest person.
-- PRODUCT.md has one text, "I can't see clearly", when there is no result. Now the phone says that at once after **Done**, so one more tap helps. When the total is clear but not the names, the laptop says "I don't recognise some products" after **Pay**.
+- PRODUCT.md counts everything on the counter, and warns about a product that isn't in the list. Now only products from the list count, and other things get no frame and no warning. Before, a cup on the table was enough for "I can't see clearly" or a wrong total.
+- The price for this: when the AI doesn't recognise a product from the list, and the cashier doesn't enter it either, nobody notices. So the descriptions in the list must be good.
+- The AI is still asked how many things there are. When there are more than products from the list, "entered too often" is only amber and blames nobody, because the AI maybe didn't recognise one. When there are fewer, the AI saw one product as two.
+- PRODUCT.md has one text, "I can't see clearly", when there is no result. Now the phone says that at once after **Done**, so one more tap helps. It only says it when a product from the list isn't clear.
+- Every warning has a **Back** button. A correction by hand after a red warning counts as a caught mistake, but only the button "Add ..." also counts the saved money.
 - If the entered products alone make up the total, the AI only imagined any other product, and it is ignored. The total was right much more often than the names.
 - PRODUCT.md warns before **Pay** when a product was entered too often. Now every warning comes after **Pay**. The cashier can correct a wrong click in peace, and the payment still stops in time.
 - The products can also be entered before **Done**. So a slow AI never blocks the register.

@@ -1,5 +1,5 @@
 import type { Problem } from "../shared/api.ts";
-import { type Look, sureOf } from "../shared/count.ts";
+import { type Look, totalOf } from "../shared/count.ts";
 import { sendFrame, WatchError } from "./api.ts";
 import { type Boxes, boxFinder, type Picture } from "./boxes.ts";
 import { isSame, measure, type Scene, type Shift } from "./scene.ts";
@@ -125,7 +125,7 @@ export function watch(video: HTMLVideoElement, track: MediaStreamTrack, room: st
       newest = look.at;
       lastAnswer = performance.now();
       pause = pause > FAST_MS ? pause / 2 : 0;
-      total = sureOf(look.total);
+      total = totalOf(look);
       on.problem(null);
       on.total(total);
     } catch (error) {
@@ -151,7 +151,7 @@ export function watch(video: HTMLVideoElement, track: MediaStreamTrack, room: st
     });
     try {
       const look = await Promise.any(tries);
-      if (mine === turn) total = sureOf(look.total);
+      if (mine === turn) total = totalOf(look);
       return look;
     } catch (error) {
       throw (error as AggregateError).errors.at(-1);

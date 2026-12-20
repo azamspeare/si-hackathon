@@ -27,7 +27,7 @@ const Sale = z.object({
 const Count = z.object({
   id: z.uuid(),
   place: z.string().trim().max(80),
-  counted: z.int().min(0).max(9),
+  counted: z.int().min(0).max(99),
   wasRight: z.boolean(),
 }) satisfies z.ZodType<CountReport>;
 

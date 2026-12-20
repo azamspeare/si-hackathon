@@ -16,10 +16,14 @@ export interface Look {
   at: number;
 }
 
-/** What lay on the counter when somebody tapped "Done". null means that the AI isn't sure about this product. */
+/** What lay on the counter when somebody tapped "Done". */
 export interface Counter {
+  /** Only products from the list. */
   total: number;
+  /** null means that the AI isn't sure about this product. */
   products: Record<string, number | null>;
+  /** Maybe there is more than `total`: a thing that isn't in the list, or a product that the AI didn't recognise. */
+  others: boolean;
   at: number;
 }
 
@@ -33,9 +37,24 @@ export const RULES = {
 /** The number, or null when the AI isn't sure about it. */
 export const sureOf = ({ n, chance }: Counted): number | null => (chance >= RULES.sure ? n : null);
 
-/** null when there is nothing to compare with: the total isn't clear, or there are no products. */
-export function counterOf({ total, products, at }: Look): Counter | null {
-  const n = sureOf(total);
-  if (!n) return null;
-  return { total: n, products: Object.fromEntries(Object.entries(products).map(([id, counted]) => [id, sureOf(counted)])), at };
+/**
+ * How many products from the list lie on the counter. Other things, like a cup, don't count, and it doesn't matter when the
+ * AI isn't sure about them. null when it isn't sure about a product, and the question about everything doesn't help either.
+ */
+export function totalOf({ total, products }: Look): number | null {
+  const everything = sureOf(total);
+  const counts = Object.values(products).map(sureOf);
+  if (counts.includes(null)) return everything;
+  const listed = counts.reduce<number>((sum, n) => sum + n!, 0);
+  // There can't be more products than things. Then the AI saw one of them as two.
+  return Math.min(listed, everything ?? listed);
+}
+
+/** null when there is nothing to compare with: the AI isn't sure, or there are no products from the list. */
+export function counterOf(look: Look): Counter | null {
+  const total = totalOf(look);
+  if (!total) return null;
+  const everything = sureOf(look.total);
+  const products = Object.fromEntries(Object.entries(look.products).map(([id, counted]) => [id, sureOf(counted)]));
+  return { total, products, others: everything === null || everything > total, at: look.at };
 }

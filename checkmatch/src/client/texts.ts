@@ -24,7 +24,6 @@ const en = {
   shopLoses: (sum: string) => `The shop loses ${sum}`,
   over: (name: string, n: number, m: number) => `${name}: ${n} in the register, ${m} on the counter`,
   paysTooMuch: "The customer pays too much",
-  unknown: "A product on the counter isn't in the list",
   mixed: (entered: string, seen: string) => `Check by hand: ${entered} or ${seen}?`,
   mixedHelp: "The total is right, but these two look alike to the camera",
   notRecognised: "I don't recognise some products",
@@ -41,7 +40,6 @@ const en = {
   scan: "Scan with your phone to connect the camera",
   waitingForPicture: "The phone is connected. Open the camera on it",
   picture: "Picture from the camera",
-  notInList: "Not in the list",
 
   openCamera: "Open camera",
   closeCamera: "Close camera",
@@ -54,7 +52,7 @@ const en = {
   saved: "Saved. Put the phone down",
   misses: {
     unclear: "I can't see clearly. Try again",
-    nothing: "I see no products. Try again",
+    nothing: "I see no products from the list. Try again",
   },
   openRegister: "Open the register on the laptop",
   noRoom: "Open the register on the laptop and scan its QR code",
@@ -134,7 +132,6 @@ const uz: Texts = {
   shopLoses: (sum) => `Do‘kon ${sum} yo‘qotadi`,
   over: (name, n, m) => `${name}: kassada ${n} ta, peshtaxtada ${m} ta`,
   paysTooMuch: "Mijoz ortiqcha to‘layapti",
-  unknown: "Peshtaxtada ro‘yxatda yo‘q mahsulot bor",
   mixed: (entered, seen) => `Qo‘lda tekshiring: ${entered} yoki ${seen}?`,
   mixedHelp: "Soni to‘g‘ri, lekin kameraga bu ikkisi o‘xshash ko‘rinadi",
   notRecognised: "Ba’zi mahsulotlarni tanimadim",
@@ -151,7 +148,6 @@ const uz: Texts = {
   scan: "Kamerani ulash uchun telefoningiz bilan skanerlang",
   waitingForPicture: "Telefon ulandi. Unda kamerani oching",
   picture: "Kameradagi rasm",
-  notInList: "Ro‘yxatda yo‘q",
 
   openCamera: "Kamerani ochish",
   closeCamera: "Kamerani yopish",
@@ -164,7 +160,7 @@ const uz: Texts = {
   saved: "Saqlandi. Telefonni qo‘ying",
   misses: {
     unclear: "Aniq ko‘rinmadi. Yana urinib ko‘ring",
-    nothing: "Mahsulot ko‘rinmadi. Yana urinib ko‘ring",
+    nothing: "Ro‘yxatdagi mahsulot ko‘rinmadi. Yana urinib ko‘ring",
   },
   openRegister: "Noutbukda kassani oching",
   noRoom: "Noutbukda kassani oching va QR kodni skanerlang",
@@ -242,7 +238,6 @@ const ru: Texts = {
   shopLoses: (sum) => `Магазин теряет ${sum}`,
   over: (name, n, m) => `${name}: в кассе ${n}, на прилавке ${m}`,
   paysTooMuch: "Покупатель переплачивает",
-  unknown: "На прилавке есть товар не из списка",
   mixed: (entered, seen) => `Проверьте вручную: ${entered} или ${seen}?`,
   mixedHelp: "Количество верное, но для камеры они похожи",
   notRecognised: "Некоторые товары я не узнаю",
@@ -259,7 +254,6 @@ const ru: Texts = {
   scan: "Отсканируйте телефоном, чтобы подключить камеру",
   waitingForPicture: "Телефон подключён. Откройте на нём камеру",
   picture: "Изображение с камеры",
-  notInList: "Нет в списке",
 
   openCamera: "Открыть камеру",
   closeCamera: "Закрыть камеру",
@@ -272,7 +266,7 @@ const ru: Texts = {
   saved: "Сохранено. Уберите телефон",
   misses: {
     unclear: "Плохо видно. Попробуйте ещё раз",
-    nothing: "Товаров не видно. Попробуйте ещё раз",
+    nothing: "Товаров из списка не видно. Попробуйте ещё раз",
   },
   openRegister: "Откройте кассу на ноутбуке",
   noRoom: "Откройте кассу на ноутбуке и отсканируйте QR-код",

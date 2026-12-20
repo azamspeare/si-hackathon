@@ -15,17 +15,18 @@ const Message = z.discriminatedUnion("type", [
 ]) satisfies z.ZodType<FromRegister, unknown>;
 
 const part = z.number().min(0).max(1);
-const count = z.int().min(0).max(9);
 const PhoneMessage = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("boxes"),
-    boxes: z.array(z.object({ name: text(40).nullable(), at: z.tuple([part, part, part, part]) })).max(20),
+    boxes: z.array(z.object({ name: text(40), at: z.tuple([part, part, part, part]) })).max(20),
     image: z.base64().max(500_000).nullable(),
   }),
   z.object({
     type: z.literal("counted"),
     check: z.int().min(0),
-    counter: z.object({ total: count.min(1), products: z.record(z.string().max(40), count.nullable()), at: z.int().min(0) }).nullable(),
+    counter: z
+      .object({ total: z.int().min(1).max(99), products: z.record(z.string().max(40), z.int().min(0).max(9).nullable()), others: z.boolean(), at: z.int().min(0) })
+      .nullable(),
   }),
 ]) satisfies z.ZodType<FromCamera, unknown>;
 

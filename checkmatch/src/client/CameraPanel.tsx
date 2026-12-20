@@ -12,7 +12,7 @@ export function CameraPanel({ t, room, camera }: { t: Texts; room: string; camer
       <div className="picture">
         <div className="shot" style={{ "--ratio": ratio } as CSSProperties}>
           <img src={camera.image} alt={t.picture} onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => setRatio(naturalWidth / naturalHeight)} />
-          <Boxes t={t} boxes={camera.boxes} />
+          <Boxes boxes={camera.boxes} />
         </div>
         {camera.problem && <p className="problem">{t.problems[camera.problem]}</p>}
       </div>

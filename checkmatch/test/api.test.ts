@@ -92,8 +92,8 @@ describe("the room", () => {
 
   test("passes the saved count to the laptop, but only when it is in order", async () => {
     const { register, camera } = await openShop();
-    const good = { type: "counted", check: 7, counter: { total: 2, products: { a: 1, b: null }, at: 5 } };
-    const bad = [{ total: 0 }, { total: 10 }, { products: { a: -1 } }, { products: { a: "1" } }, { at: "now" }];
+    const good = { type: "counted", check: 7, counter: { total: 12, products: { a: 1, b: null }, others: true, at: 5 } };
+    const bad = [{ total: 0 }, { total: 100 }, { others: "yes" }, { products: { a: -1 } }, { products: { a: "1" } }, { at: "now" }];
     for (const part of bad) camera.say({ ...good, counter: { ...good.counter, ...part } });
     camera.say(good);
     expect(await register.next("counted")).toEqual(good);
@@ -195,14 +195,10 @@ describe("the boxes", () => {
   const found = (list: unknown) => ({ steps: [{ type: "thought", signature: "x" }, { type: "model_output", content: [{ type: "text", text: typeof list === "string" ? list : JSON.stringify(list) }] }] });
   const ask = async (room: string) => (await call(`/rooms/${room}/boxes`, frame())).json<Box[]>();
 
-  test("come with the names from our list, and Google may not keep the picture", async () => {
+  test("come only for products from our list, and Google may not keep the picture", async () => {
     const { sent, headers, fake } = google(found([{ box_2d: [100, 200, 300, 400], product: 1 }, { box_2d: [0, 0, 1000, 500], product: 0 }, { box_2d: [5, 5, 9, 9], product: 99 }]));
     const { room } = await openShop();
-    expect(await ask(room)).toEqual([
-      { name: "Cola", at: [0.1, 0.2, 0.3, 0.4] },
-      { name: null, at: [0, 0, 1, 0.5] },
-      { name: null, at: [0.005, 0.005, 0.009, 0.009] },
-    ]);
+    expect(await ask(room)).toEqual([{ name: "Cola", at: [0.1, 0.2, 0.3, 0.4] }]);
     expect(fake.mock.calls[0]![0]).toMatch(/\/interactions$/);
     expect(headers()).toMatchObject({ "x-goog-api-key": "test-key" });
     expect(sent()).toMatchObject({ model: "gemini-3.5-flash-lite", store: false, input: [{ type: "image", data: "/9j/AQ==" }, { type: "text" }] });
@@ -249,8 +245,8 @@ describe("the boxes", () => {
 
   test("go from the phone to the laptop together with their picture, but only when they are in order", async () => {
     const { register, camera } = await openShop();
-    const good = { type: "boxes", boxes: [{ name: "Cola", at: [0, 0.1, 0.2, 0.3] }, { name: null, at: [0, 0, 1, 1] }], image: "/9j/AQ==" };
-    for (const bad of [{ ...good, image: '"><script>' }, { ...good, boxes: [{ name: "x", at: [0, 0, 2, 1] }] }, { ...good, boxes: "x" }, { type: "products", products: [] }]) camera.say(bad);
+    const good = { type: "boxes", boxes: [{ name: "Cola", at: [0, 0.1, 0.2, 0.3] }, { name: "Water", at: [0, 0, 1, 1] }], image: "/9j/AQ==" };
+    for (const bad of [{ ...good, image: '"><script>' }, { ...good, boxes: [{ name: "x", at: [0, 0, 2, 1] }] }, { ...good, boxes: [{ name: null, at: [0, 0, 1, 1] }] }, { ...good, boxes: "x" }, { type: "products", products: [] }]) camera.say(bad);
     camera.say(good);
     expect(await register.next("boxes")).toEqual(good);
     camera.say({ type: "boxes", boxes: [], image: null });
@@ -312,12 +308,12 @@ describe("numbers", () => {
     for (const body of [sale(), caught, caught, sale({ result: "over", answerToWarning: "fixed" }), sale({ result: "over", answerToWarning: "kept" }), sale({ team: true, moneySaved: 500 })]) {
       expect((await post("/sales", body)).status).toBe(204);
     }
-    for (const body of [count(), count(), count({ wasRight: false })]) expect((await post("/counts", body)).status).toBe(204);
+    for (const body of [count(), count({ counted: 12 }), count({ wasRight: false })]) expect((await post("/counts", body)).status).toBe(204);
     expect(await (await call("/stats")).json()).toEqual({ sales: 4, caught: 2, money: 12_000, counts: 3, right: 2 });
   });
 
   test("refuses broken reports", async () => {
     for (const bad of ["nonsense", { ...sale(), result: "great" }, { ...sale(), totalSum: -1 }]) expect((await post("/sales", bad)).status).toBe(400);
-    expect((await post("/counts", { ...count(), counted: 10 })).status).toBe(400);
+    expect((await post("/counts", { ...count(), counted: 100 })).status).toBe(400);
   });
 });

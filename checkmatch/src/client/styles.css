@@ -373,14 +373,6 @@ main > header a {
   bottom: auto;
 }
 
-.boxes .unlisted {
-  --frame: #d98200;
-}
-
-.boxes .unlisted span {
-  background: var(--amber);
-}
-
 @keyframes appear {
   from {
     opacity: 0;

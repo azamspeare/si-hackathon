@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ALIVE, type Problem, ROOM_CODE, type ToCamera } from "../shared/api.ts";
-import { type Counter, counterOf, sureOf } from "../shared/count.ts";
+import { type Counter, counterOf, totalOf } from "../shared/count.ts";
 import type { WatchError } from "./api.ts";
 import { Boxes } from "./Boxes.tsx";
 import { NO_BOXES } from "./boxes.ts";
@@ -105,7 +105,7 @@ function Watching({ t, room, onClose }: { t: Texts; room: string; onClose(): voi
         setMiss(null);
         setStill(held.image);
         const answer = await held.look.then(
-          (look) => counterOf(look) ?? (sureOf(look.total) === 0 ? "nothing" : "unclear"),
+          (look) => counterOf(look) ?? (totalOf(look) === 0 ? "nothing" : "unclear"),
           (error: WatchError) => error.problem,
         );
         // Maybe the camera was closed, or the laptop already asks for the next count.
@@ -194,7 +194,7 @@ function Watching({ t, room, onClose }: { t: Texts; room: string; onClose(): voi
       <div className="view">
         <video ref={video} muted playsInline />
         {still && <img src={`data:image/jpeg;base64,${still}`} alt={t.picture} />}
-        <Boxes t={t} boxes={found.boxes} shift={shift} />
+        <Boxes boxes={found.boxes} shift={shift} />
         <button type="button" className="close" aria-label={t.closeCamera} onClick={onClose}>
           <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
             <path d="M5 5l14 14M19 5L5 19" />

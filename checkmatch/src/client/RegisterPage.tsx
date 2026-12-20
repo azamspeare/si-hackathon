@@ -141,7 +141,7 @@ function Message({ t, phase, products, act }: { t: Texts; phase: Phase; products
   return (
     <section className={`message ${phase.level}`} role="alert">
       {phase.notices.map((notice) => {
-        const [title, help] = explain(t, notice, nameOf);
+        const [title, help] = explain(t, notice, phase.level, nameOf);
         return (
           <div key={title}>
             <h2>{title}</h2>
@@ -157,9 +157,14 @@ function Message({ t, phase, products, act }: { t: Texts; phase: Phase; products
             </button>
           ) : null,
         )}
-        <button type="button" onClick={() => act({ type: "again" })}>
-          {phase.notices[0]!.type === "not_counted" ? t.back : t.again}
+        <button type="button" onClick={() => act({ type: "back" })}>
+          {t.back}
         </button>
+        {phase.notices[0]!.type !== "not_counted" && (
+          <button type="button" onClick={() => act({ type: "again" })}>
+            {t.again}
+          </button>
+        )}
         <button type="button" onClick={() => act({ type: "keep" })}>
           {t.keep}
         </button>
@@ -168,15 +173,14 @@ function Message({ t, phase, products, act }: { t: Texts; phase: Phase; products
   );
 }
 
-function explain(t: Texts, notice: Notice, nameOf: (id: string) => string): [title: string, help?: string] {
+/** Only a red warning says who loses money. An amber one isn't sure enough for that. */
+function explain(t: Texts, notice: Notice, level: "red" | "amber", nameOf: (id: string) => string): [title: string, help?: string] {
   const names = (ids: string[]) => ids.map(nameOf).join(", ");
   switch (notice.type) {
     case "not_entered":
-      return [t.notEntered(nameOf(notice.id) + (notice.n > 1 ? ` × ${notice.n}` : "")), t.shopLoses(t.money(digits(notice.money)))];
+      return [t.notEntered(nameOf(notice.id) + (notice.n > 1 ? ` × ${notice.n}` : "")), level === "red" ? t.shopLoses(t.money(digits(notice.money))) : undefined];
     case "over":
-      return [t.over(nameOf(notice.id), notice.inRegister, notice.onCounter), t.paysTooMuch];
-    case "unknown":
-      return [t.unknown];
+      return [t.over(nameOf(notice.id), notice.inRegister, notice.onCounter), level === "red" ? t.paysTooMuch : undefined];
     case "mixed":
       return [t.mixed(names(notice.entered), names(notice.seen)), t.mixedHelp];
     case "not_recognised":
