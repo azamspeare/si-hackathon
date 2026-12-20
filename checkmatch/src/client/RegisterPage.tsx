@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import type { Product } from "../shared/compare.ts";
-import { type Event, inCart, isUnclear, type Notice, newSale, type Phase, type Sale, shownTotal, step } from "../shared/sale.ts";
+import { type Event, inCart, type Notice, newSale, type Phase, type Sale, step } from "../shared/sale.ts";
 import { saveSale } from "./api.ts";
 import { CameraPanel } from "./CameraPanel.tsx";
 import { Langs, useLang } from "./Langs.tsx";
@@ -9,38 +9,32 @@ import { loadProducts, roomCode, type ShopProduct, team } from "./storage.ts";
 import { digits, type Texts } from "./texts.ts";
 import { useCamera } from "./useCamera.ts";
 
-type Action = Event extends infer E ? (E extends Event ? Omit<E, "now"> : never) : never;
-
 export function RegisterPage() {
   const { t, lang, setLang } = useLang();
   const products = loadProducts(lang);
   const [room] = useState(roomCode);
   const [sale, setSale] = useState<Sale>(() => newSale(Date.now()));
-  // Pictures arrive outside React, so the newest sale is also kept here.
+  // Counts arrive outside React, so the newest sale is also kept here.
   const latest = useRef(sale);
 
   const act = useCallback(
-    (action: Action) => {
+    (event: Event) => {
       const before = latest.current;
-      const after = step(before, { ...action, now: Date.now() } as Event, products);
+      const after = step(before, event, products);
       if (after === before) return;
       latest.current = after;
       setSale(after);
-      if (after.phase.name !== before.phase.name) announce(after, products);
+      if (after.phase !== before.phase) announce(after, products);
     },
     [products],
   );
 
-  const camera = useCamera(room, products, sale.check, {
-    look: (look) => act({ type: "look", look }),
-    tick: (camera) => act({ type: "tick", camera }),
-  });
-
-  const { phase, cart } = sale;
+  const { phase, cart, counter } = sale;
+  const camera = useCamera(room, products, sale.check, counter?.at ?? null, (check, counter) => act({ type: "counted", check, counter }));
   const sum = products.reduce((all, { id, price }) => all + price * (cart[id] ?? 0), 0);
   const entered = products.filter(({ id }) => cart[id]);
   const isPaid = phase.name === "paid";
-  const problem = !camera.on ? t.noCamera : isUnclear(sale) ? t.unclear : null;
+  const needsPhone = !counter && !camera.on;
   const add = (id: string) => act({ type: "set", id, qty: (cart[id] ?? 0) + 1 });
 
   return (
@@ -84,8 +78,8 @@ export function RegisterPage() {
             <b>{t.money(digits(sum))}</b>
           </div>
         </div>
-        <button type="button" className="main" disabled={phase.name !== "entering" || !entered.length} onClick={() => act({ type: "pay", camera: camera.on })}>
-          {phase.name === "checking" ? t.checking : t.pay}
+        <button type="button" className="main" disabled={phase.name !== "entering" || !entered.length} onClick={() => act({ type: "pay" })}>
+          {t.pay}
         </button>
         <button type="button" className="quiet" onClick={() => act({ type: "new" })}>
           {t.newSale}
@@ -97,15 +91,15 @@ export function RegisterPage() {
         <dl>
           <div>
             <dt>{t.onCounter}</dt>
-            <dd>{(camera.on ? shownTotal(sale) : null) ?? "–"}</dd>
+            <dd>{counter?.total ?? camera.total ?? "–"}</dd>
           </div>
           <div>
             <dt>{t.inRegister}</dt>
             <dd>{inCart(sale)}</dd>
           </div>
         </dl>
-        <p className={problem ? "guide unsure" : "guide"} role="status">
-          {problem ?? guide(t, sale)}
+        <p className={needsPhone ? "guide unsure" : "guide"} role="status">
+          {needsPhone ? t.noCamera : guide(t, sale)}
         </p>
       </section>
 
@@ -116,14 +110,11 @@ export function RegisterPage() {
   );
 }
 
-/** What comes next: the camera counts first, then the cashier enters the products, and "Pay" compares both. */
+/** What comes next: the phone counts first, then the cashier enters the products, and "Pay" compares both. */
 function guide(t: Texts, sale: Sale): string {
-  if (sale.phase.name === "checking") return t.checking;
   if (sale.phase.name !== "entering") return "";
-  const n = shownTotal(sale);
-  if (n === null) return t.counting;
-  if (n === 0) return t.putDown;
-  return inCart(sale) ? t.thenPay : t.counted(n);
+  if (!sale.counter) return t.tapDone;
+  return inCart(sale) ? t.thenPay : t.counted(sale.counter.total);
 }
 
 /** A big letter until there is a photo. */
@@ -131,7 +122,7 @@ const Face = ({ product: { photo, name } }: { product: ShopProduct }) =>
   photo ? <img src={photo} alt="" /> : <span className="letter" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>;
 
 /** The result over the top of the screen. It must be readable from 3 metres away. */
-function Message({ t, phase, products, act }: { t: Texts; phase: Phase; products: Product[]; act(action: Action): void }) {
+function Message({ t, phase, products, act }: { t: Texts; phase: Phase; products: Product[]; act(event: Event): void }) {
   if (phase.name === "paid") {
     return (
       <section className={`message ${phase.matched ? "green" : "grey"}`} role="status">
@@ -167,7 +158,7 @@ function Message({ t, phase, products, act }: { t: Texts; phase: Phase; products
           ) : null,
         )}
         <button type="button" onClick={() => act({ type: "again" })}>
-          {t.again}
+          {phase.notices[0]!.type === "not_counted" ? t.back : t.again}
         </button>
         <button type="button" onClick={() => act({ type: "keep" })}>
           {t.keep}
@@ -188,16 +179,10 @@ function explain(t: Texts, notice: Notice, nameOf: (id: string) => string): [tit
       return [t.unknown];
     case "mixed":
       return [t.mixed(names(notice.entered), names(notice.seen)), t.mixedHelp];
-    case "gone":
-      return [t.gone(notice.was, notice.now), t.goneHelp];
-    case "unsure":
-      return [t.unsure];
     case "not_recognised":
       return [t.notRecognised, t.notRecognisedHelp];
-    case "no_answer":
-      return [t.noAnswer, t.noAnswerHelp];
-    case "no_camera":
-      return [t.noCamera];
+    case "not_counted":
+      return [t.notCounted, t.notCountedHelp];
   }
 }
 

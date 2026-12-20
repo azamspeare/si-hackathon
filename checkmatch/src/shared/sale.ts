@@ -1,41 +1,33 @@
 import { compare, type Finding, type Product, type Seen } from "./compare.ts";
-import { isFresh, isSure, type Look, RULES, remember, steady } from "./count.ts";
+import type { Counter } from "./count.ts";
 
 /**
- * One sale: the camera counts first, then the cashier enters the products, and "Pay" compares both.
+ * One sale: the phone counts and saves what lies on the counter, the cashier enters the products, and "Pay" compares both.
  * Nothing is said about the register before "Pay". Pure functions: no camera, no AI, no clock.
  */
 
 /** What is said to the cashier. */
 export type Notice =
-  | Finding
+  | Exclude<Finding, { type: "unsure" }>
   /** The total is right, but one product looks like another. Nobody is blamed, because the AI can mix them up. */
   | { type: "mixed"; entered: string[]; seen: string[] }
-  /** Products left the counter before the payment, so nobody can compare them any more. */
-  | { type: "gone"; was: number; now: number }
   /** The total is clear, but not which products they are. Maybe they aren't in the list. */
   | { type: "not_recognised" }
-  /** No picture came back after "Pay". */
-  | { type: "no_answer" }
-  | { type: "no_camera" };
+  /** "Pay" came before "Done" on the phone. */
+  | { type: "not_counted" };
 
 export type Phase =
   | { name: "entering" }
-  /** After "Pay": waiting for a fresh picture. */
-  | { name: "checking"; since: number }
   | { name: "warning"; level: "red" | "amber"; notices: Notice[] }
   /** matched is false when the cashier said "The register is right". */
   | { name: "paid"; matched: boolean };
 
 export interface Sale {
-  id: number;
   cart: Record<string, number>;
-  /** null before the first steady total. */
-  total: Seen | null;
-  /** The last pictures. */
-  recent: Look[];
-  /** The newest question to the camera. It is a time, so a later question always has a higher number. */
+  /** The number of the question to the phone. A higher one means: count again. */
   check: number;
+  /** The phone's answer to it. null until somebody taps "Done". */
+  counter: Counter | null;
   phase: Phase;
   /** For the numbers: the first warning, the last answer to a warning, and the money it saved. */
   caught: "not_entered" | "over" | "unsure" | null;
@@ -43,35 +35,19 @@ export interface Sale {
   moneySaved: number;
 }
 
-export type Event = { now: number } & (
-  | { type: "look"; look: Look }
-  /** Time passes. */
-  | { type: "tick"; camera: boolean }
+export type Event =
+  /** From the phone. No counter means that somebody is counting again there. */
+  | { type: "counted"; check: number; counter: Counter | null }
   | { type: "set"; id: string; qty: number }
-  | { type: "pay"; camera: boolean }
+  | { type: "pay" }
   | { type: "fix"; notice: Extract<Notice, { type: "over" | "not_entered" }> }
   | { type: "again" }
   | { type: "keep" }
-  | { type: "new" }
-);
+  | { type: "new" };
 
-/** The last pictures can come from the sale before. Together with one new picture that agrees, they count for this one. */
-export const newSale = (now: number, recent: Look[] = []): Sale => ({
-  id: now,
-  cart: {},
-  total: null,
-  recent,
-  check: now,
-  phase: { name: "entering" },
-  caught: null,
-  answer: null,
-  moneySaved: 0,
-});
+export const newSale = (check: number): Sale => ({ cart: {}, check, counter: null, phase: { name: "entering" }, caught: null, answer: null, moneySaved: 0 });
 
 export const inCart = (sale: Sale) => Object.values(sale.cart).reduce((sum, qty) => sum + qty, 0);
-
-/** The number of a new question to the camera. It must always grow, even when the clock doesn't. */
-const nextCheck = (sale: Sale, now: number) => Math.max(now, sale.check + 1);
 
 const setQty = (sale: Sale, id: string, qty: number): Sale => {
   const { [id]: _, ...cart } = sale.cart;
@@ -79,58 +55,79 @@ const setQty = (sale: Sale, id: string, qty: number): Sale => {
 };
 
 export function step(sale: Sale, event: Event, products: Product[]): Sale {
-  const { now } = event;
+  const { phase } = sale;
   switch (event.type) {
-    case "new":
-      return newSale(nextCheck(sale, now), sale.recent);
-
-    case "look": {
-      // A picture from before this sale shows the products of the last customer.
-      if (event.look.check < sale.id) return sale;
-      const next = addLook(sale, event.look);
-      if (sale.phase.name === "paid") return next.total?.now === 0 ? newSale(nextCheck(sale, now), next.recent) : next;
-      return settle(next, products, now, true);
+    case "counted": {
+      const { check, counter } = event;
+      // It answers an older question, or the phone only repeats it after a broken connection.
+      if (check !== sale.check || counter?.at === sale.counter?.at) return sale;
+      // After the payment it can only be the next customer.
+      if (phase.name === "paid") return { ...newSale(check), counter };
+      const next = { ...sale, counter };
+      if (phase.name === "entering") return next;
+      // "Pay" was already pressed, so a new count gets its result at once.
+      return counter ? settle(next, products) : { ...next, phase: { name: "entering" } };
     }
 
-    case "tick":
-      return settle(sale, products, now, event.camera);
-
     case "set":
-      return sale.phase.name === "paid" ? sale : { ...setQty(sale, event.id, event.qty), phase: { name: "entering" } };
+      return phase.name === "paid" ? sale : { ...setQty(sale, event.id, event.qty), phase: { name: "entering" } };
 
     case "pay":
-      if (sale.phase.name !== "entering" || !inCart(sale)) return sale;
-      return check(sale, now, event.camera);
+      return phase.name === "entering" && inCart(sale) ? settle(sale, products) : sale;
 
     case "fix": {
-      if (sale.phase.name !== "warning") return sale;
+      if (phase.name !== "warning") return sale;
       const { notice } = event;
       const qty = notice.type === "over" ? notice.onCounter : (sale.cart[notice.id] ?? 0) + notice.n;
       const money = notice.type === "not_entered" ? notice.money : 0;
       const fixed: Sale = { ...setQty(sale, notice.id, qty), answer: "fixed", moneySaved: sale.moneySaved + money };
-      return inCart(fixed) ? check(fixed, now, true) : { ...fixed, phase: { name: "entering" } };
+      return inCart(fixed) ? settle(fixed, products) : { ...fixed, phase: { name: "entering" } };
     }
 
     case "again":
-      return sale.phase.name === "warning" ? check({ ...sale, answer: "again" }, now, true) : sale;
+      if (phase.name !== "warning") return sale;
+      // Without a counter the phone is still counting, so don't disturb it with a new question.
+      return { ...sale, check: sale.check + Number(sale.counter !== null), counter: null, answer: "again", phase: { name: "entering" } };
 
     case "keep":
-      return sale.phase.name === "warning" ? { ...sale, answer: "kept", phase: { name: "paid", matched: false } } : sale;
+      return phase.name === "warning" ? { ...sale, answer: "kept", phase: { name: "paid", matched: false } } : sale;
+
+    case "new":
+      return newSale(sale.check + 1);
   }
 }
 
-function check(sale: Sale, now: number, camera: boolean): Sale {
-  if (!camera) return warn(sale, "amber", [{ type: "no_camera" }]);
-  return { ...sale, check: nextCheck(sale, now), phase: { name: "checking", since: now } };
+/** Compares the register with the saved count. */
+function settle(sale: Sale, products: Product[]): Sale {
+  if (!sale.counter) return warn(sale, "amber", [{ type: "not_counted" }]);
+  const { level, notices } = judge(sale, sale.counter, products);
+  return notices.length ? warn(sale, level, notices) : { ...sale, phase: { name: "paid", matched: true } };
 }
 
-function addLook(sale: Sale, look: Look): Sale {
-  const recent = remember(sale.recent, look);
-  const now = steady(recent, ({ total }) => total);
-  if (now === null || !isFresh(recent, sale.id)) return { ...sale, recent };
-  // Nothing was entered and the counter is empty again: what lay there before doesn't belong to the next customer.
-  const isLeft = now === 0 && !inCart(sale);
-  return { ...sale, recent, total: { now, max: isLeft ? 0 : Math.max(now, sale.total?.max ?? 0) } };
+/** No notices means: everything matches. */
+function judge(sale: Sale, { total, products: counted }: Counter, products: Product[]): { level: "red" | "amber"; notices: Notice[] } {
+  const unclear: { level: "amber"; notices: Notice[] } = { level: "amber", notices: [{ type: "not_recognised" }] };
+
+  // The AI must be sure about the entered products. It may doubt another one, as long as the rest makes up the total without it.
+  const seen: Record<string, Seen> = {};
+  let hasDoubt = false;
+  for (const { id } of products) {
+    const n = counted[id] ?? null;
+    if (n !== null) seen[id] = { now: n, max: n };
+    else if (sale.cart[id]) return unclear;
+    else hasDoubt = true;
+  }
+  const findings = compare({ products, cart: sale.cart, seen: withoutImagined(sale.cart, seen, total), total: { now: total, max: total }, atPay: true });
+
+  const notices = findings.filter((finding) => finding.type !== "unsure");
+  if (notices.length < findings.length || (hasDoubt && notices.some(({ type }) => type === "unknown"))) return unclear;
+
+  const over = notices.filter((notice) => notice.type === "over");
+  const missing = notices.filter((notice) => notice.type === "not_entered");
+  if (over.length && missing.length && inCart(sale) === total) {
+    return { level: "amber", notices: [{ type: "mixed", entered: over.map(({ id }) => id), seen: missing.map(({ id }) => id) }] };
+  }
+  return { level: over.length || missing.length ? "red" : "amber", notices };
 }
 
 /**
@@ -140,61 +137,6 @@ function addLook(sale: Sale, look: Look): Sale {
 function withoutImagined(cart: Sale["cart"], seen: Record<string, Seen>, total: number): Record<string, Seen> {
   const entered = Object.entries(seen).filter(([id]) => cart[id]);
   return entered.reduce((sum, [, { now }]) => sum + now, 0) === total ? Object.fromEntries(entered) : seen;
-}
-
-/** The number for "On the counter". null when none of the last pictures agrees with it any more, so an old number never stays. */
-export const shownTotal = ({ total, recent }: Sale): number | null => (total && recent.some((look) => look.total.n === total.now) ? total.now : null);
-
-/** There is no number because a picture wasn't clear, and not because products are still being put down. */
-export const isUnclear = (sale: Sale): boolean => shownTotal(sale) === null && sale.recent.some(({ total }) => !isSure(total));
-
-/** After "Pay": decides as soon as the pictures are good enough, and at the latest when the time is over. */
-function settle(sale: Sale, products: Product[], now: number, camera: boolean): Sale {
-  if (sale.phase.name !== "checking") return sale;
-  if (!camera) return warn(sale, "amber", [{ type: "no_camera" }]);
-
-  const isLate = now - sale.phase.since >= RULES.payMs;
-  const verdict = judge(sale, products, isLate);
-  if (!verdict) return isLate ? warn(sale, "amber", [whyNot(sale)]) : sale;
-  if (!verdict.notices.length) return { ...sale, phase: { name: "paid", matched: true } };
-  return warn(sale, verdict.level, verdict.notices);
-}
-
-/** Why there is no result. The cashier must know if it's the AI, the picture or the product list. */
-function whyNot({ recent, check }: Sale): Notice {
-  if (!isFresh(recent, check)) return { type: "no_answer" };
-  return { type: steady(recent, ({ total }) => total) === null ? "unsure" : "not_recognised" };
-}
-
-/** null means: the pictures don't say enough yet. No notices means: everything matches. */
-function judge(sale: Sale, products: Product[], isLate: boolean): { level: "red" | "amber"; notices: Notice[] } | null {
-  if (!isFresh(sale.recent, sale.check) || !sale.total) return null;
-  const total = steady(sale.recent, (look) => look.total);
-  if (total === null) return null;
-  if (total < sale.total.max) return { level: "amber", notices: [{ type: "gone", was: sale.total.max, now: total }] };
-
-  // The entered products must be steady. Another one may flicker, as long as the rest makes up the total without it.
-  const seen: Record<string, Seen> = {};
-  let flickers = false;
-  for (const { id } of products) {
-    const n = steady(sale.recent, (look) => look.products[id]);
-    if (n === null && sale.cart[id]) return null;
-    if (n === null) flickers = true;
-    else seen[id] = { now: n, max: n };
-  }
-  const clean = withoutImagined(sale.cart, seen, total);
-  const findings = compare({ products, cart: sale.cart, seen: clean, total: { now: total, max: total }, atPay: true });
-
-  const isOpen = findings.some((finding) => finding.type === "unsure" || finding.type === "unknown");
-  if (isOpen && flickers && !isLate) return null;
-  if (findings.some((finding) => finding.type === "unsure") || (isOpen && flickers)) return { level: "amber", notices: [{ type: "not_recognised" }] };
-
-  const over = findings.filter((finding) => finding.type === "over");
-  const missing = findings.filter((finding) => finding.type === "not_entered");
-  if (over.length && missing.length && inCart(sale) === total) {
-    return { level: "amber", notices: [{ type: "mixed", entered: over.map(({ id }) => id), seen: missing.map(({ id }) => id) }] };
-  }
-  return { level: over.length || missing.length ? "red" : "amber", notices: findings };
 }
 
 function warn(sale: Sale, level: "red" | "amber", notices: Notice[]): Sale {

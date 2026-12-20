@@ -90,6 +90,29 @@ describe("the room", () => {
     expect((await (await phone(room)).next("register")).check).toBe(42);
   });
 
+  test("passes the saved count to the laptop, but only when it is in order", async () => {
+    const { register, camera } = await openShop();
+    const good = { type: "counted", check: 7, counter: { total: 2, products: { a: 1, b: null }, at: 5 } };
+    const bad = [{ total: 0 }, { total: 10 }, { products: { a: -1 } }, { products: { a: "1" } }, { at: "now" }];
+    for (const part of bad) camera.say({ ...good, counter: { ...good.counter, ...part } });
+    camera.say(good);
+    expect(await register.next("counted")).toEqual(good);
+    camera.say({ type: "counted", check: 7, counter: null });
+    expect(await register.next("counted")).toEqual({ type: "counted", check: 7, counter: null });
+  });
+
+  test("after a broken connection of the laptop, the phone never sees another question than the real one", async () => {
+    const { room, register, camera } = await openShop();
+    register.say({ type: "check", check: 42 });
+    await camera.next("register", (m) => m.check === 42);
+    register.leave();
+    expect((await camera.next("register")).open).toBe(false);
+    const back = await laptop(room);
+    back.say({ type: "check", check: 42 });
+    back.say({ type: "products", products });
+    expect(await camera.next("register", (m) => m.open)).toEqual({ type: "register", open: true, check: 42 });
+  });
+
   test("without a register there are no products and no AI calls", async () => {
     const { fake } = google({});
     const { room, register, camera } = await openShop();

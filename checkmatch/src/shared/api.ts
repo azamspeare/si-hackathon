@@ -1,4 +1,4 @@
-import type { Look } from "./count.ts";
+import type { Counter, Look } from "./count.ts";
 
 /** What the AI needs to know about a product. The price stays on the laptop. */
 export interface ProductInfo {
@@ -26,11 +26,15 @@ export type ToRegister =
   | FromCamera
   | { type: "problem"; problem: Problem };
 
-/** From the room to the phone. A new `check` means: take fresh pictures now. */
+/** From the room to the phone. A new `check` means: forget the saved count and count again. */
 export type ToCamera = { type: "register"; open: boolean; check: number };
 
-/** From the phone to the room. No image means that there is nothing to show any more. */
-export type FromCamera = { type: "boxes"; boxes: Box[]; image: string | null };
+/** From the phone to the room. */
+export type FromCamera =
+  /** No image means that there is nothing to show any more. */
+  | { type: "boxes"; boxes: Box[]; image: string | null }
+  /** "Done" was tapped. No counter means that somebody is counting again. */
+  | { type: "counted"; check: number; counter: Counter | null };
 
 /** From the register to the room. */
 export type FromRegister = { type: "products"; products: ProductInfo[] } | { type: "check"; check: number };

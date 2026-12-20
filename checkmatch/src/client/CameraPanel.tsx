@@ -4,10 +4,10 @@ import { Boxes } from "./Boxes.tsx";
 import type { Texts } from "./texts.ts";
 import type { Camera } from "./useCamera.ts";
 
-/** The newest picture, with a frame around every product. Without an open camera: the QR code that connects a phone. A click opens the same page here. */
+/** The newest or the saved picture, with a frame around every product. Without one: the QR code that connects a phone. A click opens the same page here. */
 export function CameraPanel({ t, room, camera }: { t: Texts; room: string; camera: Camera }) {
   const [ratio, setRatio] = useState(3 / 4);
-  if (camera.on && camera.image) {
+  if (camera.image) {
     return (
       <div className="picture">
         <div className="shot" style={{ "--ratio": ratio } as CSSProperties}>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { isFresh, type Look, remember, steady } from "../shared/count.ts";
+import type { Counter } from "../shared/count.ts";
 import { saveCount } from "./api.ts";
 import { CameraPanel } from "./CameraPanel.tsx";
 import { Langs, useLang } from "./Langs.tsx";
@@ -12,20 +12,18 @@ export function TestPage() {
   const [room] = useState(roomCode);
   const [place, setPlace] = useState(loadPlace);
   const [check, setCheck] = useState(Date.now);
-  const [recent, setRecent] = useState<Look[]>([]);
+  const [counter, setCounter] = useState<Counter | null>(null);
   const [saved, setSaved] = useState({ right: 0, all: 0 });
 
-  const camera = useCamera(room, loadProducts(lang), check, {
-    look: (look) => setRecent((before) => remember(before, look)),
-    tick: (isOn) => !isOn && setRecent((before) => (before.length ? [] : before)),
-  });
-  const count = isFresh(recent, check) ? steady(recent, (look) => look.total) : null;
+  const camera = useCamera(room, loadProducts(lang), check, counter?.at ?? null, (asked, next) => asked === check && setCounter(next));
+  const count = counter?.total ?? null;
 
   function answer(wasRight: boolean) {
     saveCount({ id: crypto.randomUUID(), place, counted: count!, wasRight });
     setSaved(({ right, all }) => ({ right: right + Number(wasRight), all: all + 1 }));
-    // Waits for a new picture, so the same answer can't be saved twice.
-    setCheck(Date.now());
+    // Asks for a new count, so the same one can't be saved twice.
+    setCounter(null);
+    setCheck((before) => before + 1);
   }
 
   return (
@@ -43,6 +41,7 @@ export function TestPage() {
           <span>{t.onCounter}</span>
           <b>{count ?? "–"}</b>
         </p>
+        <p>{count === null ? t.tapDone : t.testTitle}</p>
         <div className="answers">
           <button type="button" className="main" disabled={count === null} onClick={() => answer(true)}>
             {t.right}

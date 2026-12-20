@@ -15,11 +15,19 @@ const Message = z.discriminatedUnion("type", [
 ]) satisfies z.ZodType<FromRegister, unknown>;
 
 const part = z.number().min(0).max(1);
-const FoundBoxes = z.object({
-  type: z.literal("boxes"),
-  boxes: z.array(z.object({ name: text(40).nullable(), at: z.tuple([part, part, part, part]) })).max(20),
-  image: z.base64().max(500_000).nullable(),
-}) satisfies z.ZodType<FromCamera, unknown>;
+const count = z.int().min(0).max(9);
+const PhoneMessage = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("boxes"),
+    boxes: z.array(z.object({ name: text(40).nullable(), at: z.tuple([part, part, part, part]) })).max(20),
+    image: z.base64().max(500_000).nullable(),
+  }),
+  z.object({
+    type: z.literal("counted"),
+    check: z.int().min(0),
+    counter: z.object({ total: count.min(1), products: z.record(z.string().max(40), count.nullable()), at: z.int().min(0) }).nullable(),
+  }),
+]) satisfies z.ZodType<FromCamera, unknown>;
 
 /** Connects one laptop with one phone. It sleeps between messages, so everything it must know is in its storage. */
 export class Room extends DurableObject<Env> {
@@ -45,8 +53,8 @@ export class Room extends DurableObject<Env> {
     if (typeof data !== "string") return;
     if (this.ctx.getTags(socket).includes("camera")) {
       if (data === ALIVE) return this.tell("register", { type: "alive" });
-      const found = FoundBoxes.safeParse(parseJson(data)).data;
-      if (found) this.tell("register", found);
+      const message = PhoneMessage.safeParse(parseJson(data)).data;
+      if (message) this.tell("register", message);
       return;
     }
     const message = Message.safeParse(parseJson(data)).data;

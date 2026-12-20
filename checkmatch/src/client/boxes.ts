@@ -5,7 +5,8 @@ import { follow, type Scene, type Shift } from "./scene.ts";
 /**
  * Finds out where each product lies. This is only for the eye: the count and the warnings never use it, and it has no
  * error message. Boxes belong to one scene. When the phone moves a little, they follow it. When something in the scene
- * changes, they disappear, and they come back when everything is still again.
+ * changes, they disappear, and they come back when everything is still again. After "Done" one picture stays, and the boxes
+ * belong to that one.
  */
 
 /** An answer takes 1 to 4 seconds. Something new may be asked before the last answer is here. */
@@ -46,6 +47,8 @@ export function boxFinder(room: string, on: Events) {
   /** The count that already made us look a second time at the same scene. */
   let doubted: number | null = null;
   let finished = false;
+  /** The picture from "Done". */
+  let still: Picture | null = null;
 
   function hide() {
     if (isShown) on.boxes(NO_BOXES);
@@ -60,9 +63,15 @@ export function boxFinder(room: string, on: Events) {
   /** Puts the boxes of the newest answer where their products are now. */
   function place(now: Scene, moving: boolean) {
     if (!found) return;
-    const shift = follow(now, found.scene, found.shift);
+    let shift = follow(now, found.scene, found.shift);
     if (!shift) return hide();
     if (!isShown && moving) return;
+    if (still && found.image !== still.image) {
+      const [right, down] = [shift.x / now.width, shift.y / now.height];
+      found = { ...found, ...still, boxes: found.boxes.map((box) => moveBox(box, right, down)) };
+      shift = { x: 0, y: 0 };
+      isShown = false;
+    }
     if (!isShown) on.boxes({ boxes: found.boxes, image: found.image });
     if (!isShown || shift.x !== found.shift.x || shift.y !== found.shift.y) on.moved({ x: shift.x / now.width, y: shift.y / now.height });
     found.shift = shift;
@@ -91,7 +100,7 @@ export function boxFinder(room: string, on: Events) {
   }
 
   return {
-    /** Call this for every new frame. `total` is the steady count, or null. `picture` gives the newest sharp picture. */
+    /** Call this for every new frame. `total` is the count, or null when the AI isn't sure. `picture` gives the newest sharp picture. */
     update(now: Scene, moving: boolean, total: number | null, picture: () => Picture | null) {
       place(now, moving);
       // Also follow the scene of the question, so its answer comes to the right place.
@@ -108,9 +117,19 @@ export function boxFinder(room: string, on: Events) {
       void ask(sharp);
     },
     clear,
+    /** From now on the boxes belong to this picture. null: they follow the camera again. */
+    hold(picture: Picture | null) {
+      still = picture;
+    },
     stop() {
       finished = true;
       clear();
     },
   };
+}
+
+/** A box can't leave the picture. */
+function moveBox({ name, at: [top, left, bottom, right] }: Box, x: number, y: number): Box {
+  const inside = (edge: number) => Math.min(1, Math.max(0, edge));
+  return { name, at: [inside(top + y), inside(left + x), inside(bottom + y), inside(right + x)] };
 }
