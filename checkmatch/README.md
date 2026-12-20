@@ -98,7 +98,7 @@ In the app the frames came 1.6 to 3.4 seconds after the products were put down. 
 - Our goal is a warning in under 3 seconds. After 3 seconds without a clear picture the warning is amber.
 - With one reference photo of each product, 4 of 6 photos were completely right instead of 1 of 6. But the total was right in 5 instead of 6, and an answer took 1.6 s instead of 0.8 s. The app doesn't use them yet. Decide with `npm run test:ai -- --compare` and our own products.
 - With 8 products the AI couldn't decide between 7 and 8. So the demo should have 4 to 6 products with space between them.
-- A picture with 6 products costs about 2,050 tokens. A free key allows 50,000 a minute, so about 23 pictures. A sale needs about 4 to 7 pictures when new products are put down, and 2 to 4 when the same products stay on the counter.
+- A picture with 6 products costs about 2,050 tokens. Every other product in the list adds about 130, so the 7 examples cost about 2,200. A free key allows 50,000 a minute, so about 22 pictures. A sale needs about 4 to 7 pictures when new products are put down, and 2 to 4 when the same products stay on the counter.
 - With the real AI and a free key, 4 sales without a break were right. Then the limit was empty, and the next 2 were amber. A person is slower than this test, but for a shop, or a demo where many people try it, turn on billing.
 
 ## Decisions that differ from PRODUCT.md, or that it left open
@@ -124,6 +124,8 @@ In the app the frames came 1.6 to 3.4 seconds after the products were put down. 
 - The phone says "alive" every second. If that stops for 3 seconds, the laptop says "The camera isn't connected". Waiting for an answer of the AI would be wrong, because it sometimes takes longer than 3 seconds.
 - Every question about a product also names the other products. Without them the AI took one product for another more than twice as often.
 
+- The phone has a **Flashlight** button for a dark counter. It isn't in PRODUCT.md. It's only there when the browser says that it can switch the light: iPhones can since about iOS 17.5, and Chrome on Android can too. When another app comes to the front, the light goes off, and one tap turns it on again. Shiny packs can reflect it, so leave it off when there is enough light. **Not tested on a real phone yet.**
+
 **Frames with names**
 
 - PRODUCT.md only has Gemini Decision 2, but that one can't say where something is. So a second Gemini model draws the frames. It has its own limit, and a backup model when it's busy.
@@ -134,6 +136,7 @@ In the app the frames came 1.6 to 3.4 seconds after the products were put down. 
 
 **Other**
 
+- There are 7 example products instead of 6. The seventh is Orbit, a chewing gum.
 - If a customer leaves before anything was entered, the counter starts from zero again. Nobody is told about it yet.
 - `/stats` counts a mistake as caught only when the cashier fixed it after a red warning.
 - In Uzbek texts, o‘ and g‘ are written with ‘ because the font doesn't have ʻ.

@@ -6,7 +6,7 @@ import { NO_BOXES } from "./boxes.ts";
 import { Langs, useLang } from "./Langs.tsx";
 import { connect } from "./socket.ts";
 import type { Texts } from "./texts.ts";
-import { openCamera, watch } from "./watch.ts";
+import { hasLight, openCamera, turnLight, watch } from "./watch.ts";
 
 export function CameraPage() {
   const { t, lang, setLang } = useLang();
@@ -43,6 +43,8 @@ function Watching({ t, room, onClose }: { t: Texts; room: string; onClose(): voi
   const [recent, setRecent] = useState<Look[]>([]);
   const [found, setFound] = useState(NO_BOXES);
   const [shift, setShift] = useState({ x: 0, y: 0 });
+  /** The open camera, when it has a light that we can switch. */
+  const [lightTrack, setLightTrack] = useState<MediaStreamTrack | null>(null);
 
   useEffect(() => {
     let closed = false;
@@ -74,8 +76,10 @@ function Watching({ t, room, onClose }: { t: Texts; room: string; onClose(): voi
         const opened = await openCamera(video.current!);
         stream = opened;
         if (closed) return stopCamera();
+        const track = opened.getVideoTracks()[0]!;
         setStatus("open");
-        stop = watch(video.current!, opened.getVideoTracks()[0]!, room, {
+        if (hasLight(track)) setLightTrack(track);
+        stop = watch(video.current!, track, room, {
           register: () => register,
           look: (look) => setRecent((before) => remember(before, look)),
           boxes: (next) => {
@@ -134,11 +138,38 @@ function Watching({ t, room, onClose }: { t: Texts; room: string; onClose(): voi
           <span>{t.onCounter}</span>
           <b>{isGood && count !== null ? count : "–"}</b>
         </p>
-        <button type="button" className="main" onClick={onClose}>
-          {t.closeCamera}
-        </button>
+        <div className="buttons">
+          {lightTrack && <Light t={t} track={lightTrack} />}
+          <button type="button" className="main" onClick={onClose}>
+            {t.closeCamera}
+          </button>
+        </div>
       </section>
     </main>
+  );
+}
+
+/** Switches the light of the phone. Closing the camera also turns it off. */
+function Light({ t, track }: { t: Texts; track: MediaStreamTrack }) {
+  const [isOn, setOn] = useState(false);
+  // When the phone refuses, everything stays as it was.
+  const turn = (on: boolean) => turnLight(track, on).then(() => setOn(on), () => {});
+
+  useEffect(() => {
+    if (!isOn) return;
+    // In the background some phones turn it off and others don't. So we always do, and the button never shows something wrong.
+    const off = () => void turn(false);
+    document.addEventListener("visibilitychange", off);
+    return () => document.removeEventListener("visibilitychange", off);
+  });
+
+  return (
+    <button type="button" className="light" aria-pressed={isOn} onClick={() => turn(!isOn)}>
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+        <path d="M6 2h12v3H6zM6 6.5h12L15 11v11H9V11z" />
+      </svg>
+      {t.light}
+    </button>
   );
 }
 

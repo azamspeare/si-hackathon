@@ -696,9 +696,33 @@ main > header a {
   line-height: 1;
 }
 
-.card .main {
+/* The light stands beside the other button. So the card keeps its height, and the picture its size, when it appears. */
+.buttons {
+  display: flex;
   grid-column: 1 / -1;
+  gap: 10px;
+}
+
+.light {
+  display: grid;
+  flex: none;
+  align-content: center;
+  justify-items: center;
+  min-width: 80px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--counter);
+  border-radius: 12px;
+}
+
+.light[aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--green);
+}
+
+.card .main {
   min-height: 56px;
+  padding-inline: 8px;
   background: var(--text);
 }
 

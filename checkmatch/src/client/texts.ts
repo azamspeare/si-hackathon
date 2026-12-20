@@ -51,6 +51,7 @@ const en = {
 
   openCamera: "Open camera",
   closeCamera: "Close camera",
+  light: "Flashlight",
   privacy: "The camera looks at the counter, not at people. We don't save pictures, and we don't record sound.",
   opening: "Opening the camera",
   connected: "Connected",
@@ -106,6 +107,7 @@ const en = {
     ["Tea", "green box"],
     ["Chocolate", "brown bar"],
     ["Juice", "orange carton, 1 l"],
+    ["Orbit", "small pack of chewing gum"],
   ] as [name: string, looks: string][],
 };
 
@@ -158,6 +160,7 @@ const uz: Texts = {
 
   openCamera: "Kamerani ochish",
   closeCamera: "Kamerani yopish",
+  light: "Fonar",
   privacy: "Kamera odamlarga emas, peshtaxtaga qaraydi. Rasmlarni saqlamaymiz va ovoz yozmaymiz.",
   opening: "Kamera ochilmoqda",
   connected: "Ulandi",
@@ -213,6 +216,7 @@ const uz: Texts = {
     ["Choy", "yashil quti"],
     ["Shokolad", "jigarrang plitka"],
     ["Sharbat", "to‘q sariq quti, 1 l"],
+    ["Orbit", "kichik saqich qutisi"],
   ],
 };
 
@@ -263,6 +267,7 @@ const ru: Texts = {
 
   openCamera: "Открыть камеру",
   closeCamera: "Закрыть камеру",
+  light: "Фонарик",
   privacy: "Камера смотрит на прилавок, а не на людей. Мы не сохраняем изображения и не записываем звук.",
   opening: "Открываю камеру",
   connected: "Подключено",
@@ -318,6 +323,7 @@ const ru: Texts = {
     ["Чай", "зелёная коробка"],
     ["Шоколад", "коричневая плитка"],
     ["Сок", "оранжевый пакет, 1 л"],
+    ["Орбит", "маленькая пачка жевательной резинки"],
   ],
 };
 

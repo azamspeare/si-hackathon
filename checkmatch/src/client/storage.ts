@@ -31,7 +31,7 @@ export function loadLang(): Lang {
 }
 export const saveLang = (lang: Lang) => write("lang", lang);
 
-const SAMPLE_PRICES = [12_000, 5_000, 15_000, 22_000, 14_000, 18_000];
+const SAMPLE_PRICES = [12_000, 5_000, 15_000, 22_000, 14_000, 18_000, 6_000];
 
 /** Until somebody changes the products, the samples follow the language. */
 export function loadProducts(lang: Lang): ShopProduct[] {

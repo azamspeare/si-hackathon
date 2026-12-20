@@ -70,6 +70,12 @@ export async function openCamera(video: HTMLVideoElement): Promise<MediaStream> 
   return stream;
 }
 
+/** Can the browser switch the light of this camera? TypeScript doesn't know `torch` yet. */
+export const hasLight = (track: MediaStreamTrack) => (track.getCapabilities?.() as { torch?: boolean } | undefined)?.torch === true;
+
+/** Never ask the track if the light is on: iOS 18 answers with the value from before. */
+export const turnLight = (track: MediaStreamTrack, torch: boolean) => track.applyConstraints({ advanced: [{ torch } as MediaTrackConstraintSet] });
+
 /** Starts watching. The returned function stops it. */
 export function watch(video: HTMLVideoElement, track: MediaStreamTrack, room: string, on: Events) {
   const camera = sharpest(video);
